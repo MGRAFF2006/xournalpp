@@ -15,6 +15,7 @@
 #include <vector>  // for vector
 
 #include "model/OverlayBase.h"
+#include "model/PageListener.h"
 #include "model/PageRef.h"        // for PageRef
 #include "model/Point.h"          // for Point
 #include "pdf/base/XojPdfPage.h"  // for XojPdfPageSPtr, XojPdfRectangle
@@ -26,12 +27,17 @@ class Repaintable;
 class SearchResultView;
 };  // namespace xoj::view
 
-class SearchControl: public OverlayBase {
+class SearchControl: public OverlayBase, public PageListener {
 public:
     SearchControl(const PageRef& page, XojPdfPageSPtr pdf);
     virtual ~SearchControl();
 
     bool search(const std::string& text, size_t index, size_t* occurrences, XojPdfRectangle* UpperMostMatch);
+    void pageChanged() override;
+    void rectChanged(xoj::util::Rectangle<double>&) override { pageChanged(); }
+    void rangeChanged(Range&) override { pageChanged(); }
+    void elementChanged(const Element*) override { pageChanged(); }
+    void elementsChanged(const std::vector<const Element*>&, const Range&) override { pageChanged(); }
 
     const std::vector<XojPdfRectangle>& getResults() const { return results; }
 

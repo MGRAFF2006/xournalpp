@@ -12,9 +12,19 @@
 SearchControl::SearchControl(const PageRef& page, XojPdfPageSPtr pdf):
         page(page),
         pdf(std::move(pdf)),
-        viewPool(std::make_shared<xoj::util::DispatchPool<xoj::view::SearchResultView>>()) {}
+        viewPool(std::make_shared<xoj::util::DispatchPool<xoj::view::SearchResultView>>()) {
+    registerToHandler(page);
+}
 
 SearchControl::~SearchControl() = default;
+
+void SearchControl::pageChanged() {
+    if (currentText.empty())
+        return;
+    const size_t index = highlightRect ? static_cast<size_t>(highlightRect - results.data()) + 1 : 0;
+    auto query = std::exchange(currentText, {});
+    search(query, index, nullptr, nullptr);
+}
 
 auto SearchControl::search(const std::string& text, size_t index, size_t* occurrences, XojPdfRectangle* matchRect)
         -> bool {

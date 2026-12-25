@@ -106,6 +106,11 @@ public:
     inline TextAlignment getTextAlignment() const { return textAlignment; }
     inline void setTextAlignment(TextAlignment al) { textAlignment = al; }
 
+    bool getTextFollowPage() const { return textFollowPage; }
+    void setTextFollowPage(bool enabled) { textFollowPage = enabled; }
+    bool getTextFlowDrawings() const { return textFlowDrawings; }
+    void setTextFlowDrawings(bool enabled) { textFlowDrawings = enabled; }
+
     inline bool getTextJustify() const { return textJustify; }
     inline void setTextJustify(bool j) { textJustify = j; }
 
@@ -147,4 +152,6 @@ private:
 
     TextAlignment textAlignment = TextAlignment::LEFT;
     bool textJustify = false;
+    bool textFollowPage = true;
+    bool textFlowDrawings = false;
 };

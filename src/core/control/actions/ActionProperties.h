@@ -828,6 +828,32 @@ struct ActionProperties<Action::TEXT_JUSTIFY> {
 };
 
 template <>
+struct ActionProperties<Action::TEXT_FOLLOW_PAGE> {
+    using state_type = bool;
+    static bool initialState(Control* ctrl) { return ctrl->getToolHandler()->getTool(TOOL_TEXT).getTextFollowPage(); }
+    static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
+        g_simple_action_set_state(ga, p);
+        bool enabled = g_variant_get_boolean(p);
+        ctrl->getToolHandler()->getTool(TOOL_TEXT).setTextFollowPage(enabled);
+        if (auto* te = ctrl->getTextEditor())
+            te->setFollowPage(enabled);
+    }
+};
+
+template <>
+struct ActionProperties<Action::TEXT_FLOW_DRAWINGS> {
+    using state_type = bool;
+    static bool initialState(Control* ctrl) { return ctrl->getToolHandler()->getTool(TOOL_TEXT).getTextFlowDrawings(); }
+    static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
+        g_simple_action_set_state(ga, p);
+        bool enabled = g_variant_get_boolean(p);
+        ctrl->getToolHandler()->getTool(TOOL_TEXT).setTextFlowDrawings(enabled);
+        if (auto* te = ctrl->getTextEditor())
+            te->setFlowAroundDrawings(enabled);
+    }
+};
+
+template <>
 struct ActionProperties<Action::AUDIO_RECORD> {
     using state_type = bool;
     static constexpr state_type initialState(Control*) { return false; }

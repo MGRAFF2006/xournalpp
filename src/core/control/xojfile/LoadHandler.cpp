@@ -112,6 +112,7 @@ void LoadHandler::finalizePage() {
     if (this->page->getLayerCount() == 0) {
         this->page->addLayer(new Layer{});
     }
+    this->page->refreshTextLayout();
     // this->pages already holds a reference to the page
     this->page.reset();
 }
@@ -352,8 +353,8 @@ void LoadHandler::finalizeStroke() {
 }
 
 void LoadHandler::addText(std::string font, double size, xoj::util::Matrix matrix, Color color,
-                          std::optional<double> wrap, std::optional<TextAlignment> align, bool justify,
-                          fs::path filename, size_t timestamp) {
+                          std::optional<double> wrap, std::optional<TextAlignment> align, bool justify, bool followPage,
+                          bool flowDrawings, fs::path filename, size_t timestamp) {
     xoj_assert(!this->text);
     this->text = std::make_unique<Text>();
 
@@ -365,6 +366,8 @@ void LoadHandler::addText(std::string font, double size, xoj::util::Matrix matri
     this->text->setWrap(wrap.value_or(Text::NO_WRAP));
     this->text->setAlignment(align.value_or(TextAlignment::LEFT));
     this->text->setJustify(justify);
+    this->text->setFollowPage(followPage);
+    this->text->setFlowAroundDrawings(flowDrawings);
 
     setAudioAttributes(*this->text, std::move(filename), timestamp);
 }

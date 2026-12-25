@@ -341,6 +341,8 @@ static void checkSaveAndReload(const std::unique_ptr<Document>& doc) {
                     EXPECT_DOUBLE_EQ(t1.getWrap(), t2.getWrap());
                     EXPECT_EQ(t1.getAlign(), t2.getAlign());
                     EXPECT_EQ(t1.getJustify(), t2.getJustify());
+                    EXPECT_EQ(t1.getFollowPage(), t2.getFollowPage());
+                    EXPECT_EQ(t1.getFlowAroundDrawings(), t2.getFlowAroundDrawings());
                 });
                 break;
             case ELEMENT_LINK:
@@ -1124,5 +1126,24 @@ TEST(ControlLoadHandler, testUrlLink_v5) {
     compareMatrices(link.getTransformation(),
                     {0.73051218, 0.32708413, -0.25284672, 0.94499522, {347.95598, 144.02478}});
 
+    checkSaveAndReload(doc);
+}
+
+TEST(ControlLoadHandler, TextPageLayoutSaveAndReopen) {
+    auto doc = loadTestDocument(GET_TESTFILE(u8"load/text-fileversion-4.xopp"));
+    ASSERT_TRUE(doc);
+    auto page = doc->getPage(0);
+    page->setSize(600, 800);
+    page->setBackgroundType(PageType(PageTypeFormat::Lined));
+    for (auto& element: page->getSelectedLayer()->getElements()) {
+        auto* text = dynamic_cast<Text*>(element.get());
+        ASSERT_TRUE(text);
+        EXPECT_FALSE(text->getFollowPage());
+        EXPECT_FALSE(text->getFlowAroundDrawings());
+        text->setFollowPage(true);
+        text->setFlowAroundDrawings(true);
+        text->setTransformation({1.25, 0, 0, 1.25, {100, 100}});
+    }
+    page->firePageChanged();
     checkSaveAndReload(doc);
 }

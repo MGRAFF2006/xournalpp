@@ -843,6 +843,14 @@
       </section>
     </submenu>
     <item>
+     <attribute name="label" translatable="yes">Follow Page Ruling and Margins</attribute>
+     <attribute name="action">win.text-follow-page</attribute>
+    </item>
+    <item>
+     <attribute name="label" translatable="yes">Flow Text Around Drawings</attribute>
+     <attribute name="action">win.text-flow-drawings</attribute>
+    </item>
+    <item>
      <attribute name="label" translatable="yes">Text Font...</attribute>
      <attribute name="action">win.select-font</attribute>
      <attribute name="accel">&lt;Ctrl&gt;&lt;Shift&gt;f</attribute>

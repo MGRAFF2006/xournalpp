@@ -478,8 +478,11 @@ void XmlParser::parseTextTag(const XmlParserHelper::AttributeMap& attributeMap) 
         matrix = xoj::util::Matrix::TRANSLATION(x, y);
     }
 
-    this->builder.addText(std::string{font}, size, matrix.value(), color, wrap, align, justify, std::move(tempFilename),
-                          tempTimestamp);
+    this->builder.addText(
+            std::string{font}, size, matrix.value(), color, wrap, align, justify,
+            XmlParserHelper::getAttribMandatory<bool>(xoj::xml_attrs::FOLLOW_PAGE_STR, attributeMap, false, false),
+            XmlParserHelper::getAttribMandatory<bool>(xoj::xml_attrs::FLOW_DRAWINGS_STR, attributeMap, false, false),
+            std::move(tempFilename), tempTimestamp);
 
     this->tempTimestamp = 0;
 }

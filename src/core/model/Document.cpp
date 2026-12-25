@@ -65,12 +65,12 @@ auto Document::freeTreeContentEntry(GtkTreeModel* treeModel, GtkTreePath* path, 
     return false;
 }
 
-void Document::lock() { this->documentLock.lock(); }
-void Document::unlock() { this->documentLock.unlock(); }
-auto Document::try_lock() -> bool { return this->documentLock.try_lock(); }
-void Document::lock_shared() { this->documentLock.lock_shared(); }
-void Document::unlock_shared() { this->documentLock.unlock_shared(); }
-auto Document::try_lock_shared() -> bool { return this->documentLock.try_lock_shared(); }
+void Document::lock() { this->documentLock->lock(); }
+void Document::unlock() { this->documentLock->unlock(); }
+auto Document::try_lock() -> bool { return this->documentLock->try_lock(); }
+void Document::lock_shared() { this->documentLock->lock_shared(); }
+void Document::unlock_shared() { this->documentLock->unlock_shared(); }
+auto Document::try_lock_shared() -> bool { return this->documentLock->try_lock_shared(); }
 
 void Document::clearDocument(bool destroy) {
     this->preview.reset();
@@ -360,6 +360,7 @@ auto Document::readPdf(const fs::path& filename, bool initPages, bool attachToDo
             XojPdfPageSPtr page = pdfDocument.getPage(i);
             auto p = std::make_shared<XojPage>(page->getWidth(), page->getHeight());
             p->setBackgroundPdfPageNr(i);
+            p->setDocumentMutex(documentLock);
             this->pages.emplace_back(std::move(p));
         }
     }
@@ -398,6 +399,7 @@ void Document::deletePage(size_t pNr) {
 }
 
 void Document::insertPage(const PageRef& p, size_t position) {
+    p->setDocumentMutex(documentLock);
     this->pages.insert(this->pages.begin() + as_signed(position), p);
 
     // Reset the page index
@@ -406,6 +408,7 @@ void Document::insertPage(const PageRef& p, size_t position) {
 }
 
 void Document::addPage(const PageRef& p) {
+    p->setDocumentMutex(documentLock);
     this->pages.push_back(p);
 
     // Reset the page index
@@ -450,6 +453,7 @@ auto Document::operator=(const Document& doc) -> Document& {
     this->pdfFilepath = doc.pdfFilepath;
     this->filepath = doc.filepath;
     this->pages = doc.pages;
+    for (auto& page: pages) page->setDocumentMutex(documentLock);
     this->attachPdf = doc.attachPdf;
     this->pathStorageMode = doc.pathStorageMode;
 

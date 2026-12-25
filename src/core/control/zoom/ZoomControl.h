@@ -53,6 +53,7 @@ public:
      * @param zoomCenter position of zoom focus
      */
     void zoomScroll(ZoomDirection direction, xoj::util::Point<double> zoomCenter);
+    void zoomScroll(double delta, xoj::util::Point<double> zoomCenter);
 
     /**
      * Zoom so that the page fits the current size of the window
@@ -227,6 +228,7 @@ private:
 
     /// Scroll position (top left corner of view) to scale
     xoj::util::Point<double> scrollPosition;
+    xoj::util::Point<double> sequenceInitialScroll;
 
     /// Size {x, y} of the pixels before the current page that
     /// do not scale.

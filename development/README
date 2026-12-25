@@ -1,2 +1,34 @@
 Current development info is on project's wiki:
 https://github.com/xournalpp/xournalpp/wiki/Development
+
+Page text and smooth navigation branch
+------------------------------------
+Build on the target machine (Debian and Arch binaries are not interchangeable):
+
+    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DENABLE_CPPTRACE=OFF
+    cmake --build build --parallel 4
+    cmake --install build --prefix "$PWD/build/run"
+    bash development/run-page-text.sh
+
+The launcher uses an isolated profile under build/profile. Resources and
+binaries are staged under build/run; no system-wide install is needed.
+
+Choose Text, then Tools > Follow Page Ruling and Margins (default for new text),
+and optionally Tools > Flow Text Around Drawings. Existing text boxes keep their
+old layout until enabled while editing. Resizing a box returns it to free sizing.
+Page alignment uses the actual ruled/lined page spacing and margin, skipping
+rules when the font is taller than one rule. Rotated text keeps its rotation.
+Flow uses the widest clear span on each row, with 4 pt around visible strokes
+and images, and updates after edits, drawing moves, undo/redo, and layer changes.
+Text boxes do not automatically continue onto another page.
+
+Ctrl+scroll preserves fractional deltas. Two-finger pinch preserves both scale
+and movement, including panning at unchanged scale or a zoom limit.
+
+Focused checks (configure with -DENABLE_GTEST=ON and system GoogleTest first):
+
+    cmake --build build --target test-units test-gtk-integration --parallel 4
+    build/test/test-units --gtest_filter='TextLayout.*:ControlLoadHandler.TextPageLayoutSaveAndReopen:ControlLoadHandler.testText*:ActionDatabaseTest.*'
+    build/test/test-gtk-integration --gtest_filter='TextNavigation.*'
+
+Run GTK checks in a private agent desktop or Xvfb with isolated XDG directories.

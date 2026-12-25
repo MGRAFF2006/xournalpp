@@ -2,7 +2,8 @@
 
 #include <algorithm>  // for find, transform
 #include <iterator>   // for back_insert_iterator, back_inserter, begin
-#include <utility>    // for move
+#include <mutex>
+#include <utility>  // for move
 
 #include "model/Layer.h"     // for Layer, Layer::Index
 #include "model/PageType.h"  // for PageType, PageTypeFormat, PageTypeForma...
@@ -10,6 +11,7 @@
 #include "util/i18n.h"       // for _
 
 #include "BackgroundImage.h"  // for BackgroundImage
+#include "Text.h"
 
 XojPage::XojPage(double width, double height, bool suppressLayerCreation): width(width), height(height), bgType(PageTypeFormat::Lined) {
     if (!suppressLayerCreation) {
@@ -35,6 +37,7 @@ XojPage::XojPage(XojPage const& page):
     this->layer.reserve(page.layer.size());
     std::transform(begin(page.layer), end(page.layer), std::back_inserter(this->layer),
                    [](auto* layer) { return layer->clone(); });
+    refreshTextLayout();
 }
 
 auto XojPage::clone() -> XojPage* { return new XojPage(*this); }
@@ -175,3 +178,23 @@ auto XojPage::getBackgroundName() const -> std::string { return backgroundName.v
 auto XojPage::backgroundHasName() const -> bool { return backgroundName.has_value(); }
 
 void XojPage::setBackgroundName(const std::string& newName) { backgroundName = newName; }
+
+bool XojPage::refreshTextLayout() {
+    bool changed = false;
+    for (auto* l: layer) {
+        for (auto& element: l->getElements()) {
+            if (element->getType() == ELEMENT_TEXT) {
+                changed |= static_cast<Text*>(element.get())->updateLayoutContext(*this);
+            }
+        }
+    }
+    return changed;
+}
+
+bool XojPage::prepareTextLayoutChange(bool documentAlreadyLocked) {
+    auto mutex = documentMutex.lock();
+    std::unique_lock<std::shared_mutex> lock;
+    if (mutex && !documentAlreadyLocked)
+        lock = std::unique_lock(*mutex);
+    return refreshTextLayout();
+}
