@@ -48,6 +48,38 @@ class ZoomSequenceTest: public GtkTest {
         zoom->zoomSequenceChange(1.0, true, {10, 20});
         expectPosition(490, 480);
         zoom->endZoomSequence();
+
+        const auto pinch = [&](GdkTouchpadGesturePhase phase, double scale = 1.0, double dx = 0.0, double dy = 0.0) {
+            GdkEventTouchpadPinch event{};
+            event.type = GDK_TOUCHPAD_PINCH;
+            event.phase = phase;
+            event.n_fingers = 2;
+            event.x = event.y = 200;
+            event.scale = scale;
+            event.dx = dx;
+            event.dy = dy;
+            EXPECT_TRUE(onTouchpadPinchEvent(window.getXournal()->getWidget(), &event, zoom));
+        };
+
+        // Touchpad pinch gestures pan too, including at the maximal zoom level
+        pinch(GDK_TOUCHPAD_GESTURE_PHASE_BEGIN);
+        pinch(GDK_TOUCHPAD_GESTURE_PHASE_UPDATE, 1.0, 10, 20);
+        expectPosition(480, 460);
+        pinch(GDK_TOUCHPAD_GESTURE_PHASE_UPDATE, 100.0);
+        const auto atLimit = zoom->getVisibleRect();
+        pinch(GDK_TOUCHPAD_GESTURE_PHASE_UPDATE, 100.0, 10, 20);
+        expectPosition(atLimit.x - 10, atLimit.y - 20);
+
+        // Cancelling restores both the zoom level and the position
+        pinch(GDK_TOUCHPAD_GESTURE_PHASE_CANCEL);
+        EXPECT_DOUBLE_EQ(zoom->getZoom(), 2.0);
+        expectPosition(490, 480);
+
+        // Same if only the position changed
+        pinch(GDK_TOUCHPAD_GESTURE_PHASE_BEGIN);
+        pinch(GDK_TOUCHPAD_GESTURE_PHASE_UPDATE, 1.0, 10, 20);
+        pinch(GDK_TOUCHPAD_GESTURE_PHASE_CANCEL);
+        expectPosition(490, 480);
     }
 };
 

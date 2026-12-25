@@ -216,6 +216,9 @@ private:
     /// Base zoom on start, for relative zoom (Gesture)
     double zoomSequenceStart = -1;
 
+    /// Initial value of zoomWidgetPos in the current zoom sequence, to undo panning when the sequence is cancelled
+    xoj::util::Point<double> zoomSequenceStartWidgetPos;
+
     /// Zoom center position in widget coordinate space, will not be zoomed!
     xoj::util::Point<double> zoomWidgetPos;
 

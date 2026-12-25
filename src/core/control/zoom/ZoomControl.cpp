@@ -59,7 +59,7 @@ auto onTouchpadPinchEvent(GtkWidget* widget, GdkEventTouchpadPinch* event, ZoomC
                 break;
             }
             case GDK_TOUCHPAD_GESTURE_PHASE_UPDATE:
-                zoom->zoomSequenceChange(event->scale, true);
+                zoom->zoomSequenceChange(event->scale, true, {event->dx, event->dy});
                 break;
             case GDK_TOUCHPAD_GESTURE_PHASE_END:
                 zoom->endZoomSequence();
@@ -129,6 +129,7 @@ void ZoomControl::startZoomSequence(xoj::util::Point<double> zoomCenter) {
     // * set zoom center and zoom startlevel
     this->zoomWidgetPos = zoomCenter;  // widget space coordinates of the zoomCenter!
     this->zoomSequenceStart = this->zoom;
+    this->zoomSequenceStartWidgetPos = zoomCenter;
 
     auto rect = getVisibleRect();
     auto view_pos = xoj::util::Point{rect.x, rect.y};
@@ -186,7 +187,7 @@ void ZoomControl::endZoomSequence() {
 
 void ZoomControl::cancelZoomSequence() {
     if (isZoomSequenceActive()) {
-        setZoom(zoomSequenceStart);
+        zoomSequenceChange(1.0, true, zoomSequenceStartWidgetPos - zoomWidgetPos);
         endZoomSequence();
     }
 }
