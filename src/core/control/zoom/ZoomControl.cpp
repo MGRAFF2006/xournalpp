@@ -1,7 +1,7 @@
 #include "ZoomControl.h"
 
 #include <algorithm>  // for find, max
-#include <cmath>      // for isfinite
+#include <cmath>      // for isfinite, pow
 
 #include <glib-object.h>  // for G_CALLBACK, g_signal_connect
 #include <glib.h>         // for g_warning, guint
@@ -32,13 +32,19 @@ auto onScrolledwindowMainScrollEvent(GtkWidget* widget, GdkEventScroll* event, Z
     }
 
     if (state & GDK_CONTROL_MASK) {
-        auto direction =
-                (event->direction == GDK_SCROLL_UP || (event->direction == GDK_SCROLL_SMOOTH && event->delta_y < 0)) ?
-                        ZOOM_IN :
-                        ZOOM_OUT;
+        double steps = 0.0;
+        if (event->direction == GDK_SCROLL_UP) {
+            steps = 1.0;
+        } else if (event->direction == GDK_SCROLL_DOWN) {
+            steps = -1.0;
+        } else if (event->direction == GDK_SCROLL_SMOOTH) {
+            // Touchpads send many events with a small delta. Depending on the platform, delta_y can also exceed 1 for a
+            // single wheel notch or be measured in pixels, so never zoom by more than one step per event.
+            steps = std::clamp(-event->delta_y, -1.0, 1.0);
+        }
         xoj::util::Point<double> center;
         gdk_event_get_coords((GdkEvent*)event, &center.x, &center.y);
-        zoom->zoomScroll(direction, center);
+        zoom->zoomScroll(steps, center);
         return true;
     }
 
@@ -105,8 +111,9 @@ void ZoomControl::zoomOneStep(ZoomDirection direction) {
 }
 
 
-void ZoomControl::zoomScroll(ZoomDirection direction, xoj::util::Point<double> zoomCenter) {
-    if (this->zoomPresentationMode) {
+void ZoomControl::zoomScroll(double steps, xoj::util::Point<double> zoomCenter) {
+    // steps is 0 for horizontal scrolling and for the event sent when the fingers leave the touchpad
+    if (this->zoomPresentationMode || steps == 0.0) {
         return;
     }
 
@@ -114,7 +121,7 @@ void ZoomControl::zoomScroll(ZoomDirection direction, xoj::util::Point<double> z
         this->setZoomFitMode(false);
     }
 
-    double newZoom = this->withZoomStep(direction, this->control->getSettings()->getZoomStepScroll() / 100.);
+    double newZoom = this->zoom * std::pow(1.0 + this->control->getSettings()->getZoomStepScroll() / 100., steps);
     startZoomSequence(zoomCenter);
     this->zoomSequenceChange(newZoom, false);
     endZoomSequence();

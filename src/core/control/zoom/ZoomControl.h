@@ -45,12 +45,12 @@ public:
     void zoomOneStep(ZoomDirection direction);
 
     /**
-     * Zoom one step
+     * Zoom by a number of Ctrl+Scroll steps
      *
-     * @param direction to zoom in or out
+     * @param steps number of steps, may be fractional. Positive to zoom in, negative to zoom out
      * @param zoomCenter position of zoom focus
      */
-    void zoomScroll(ZoomDirection direction, xoj::util::Point<double> zoomCenter);
+    void zoomScroll(double steps, xoj::util::Point<double> zoomCenter);
 
     /**
      * Zoom so that the page fits the current size of the window
