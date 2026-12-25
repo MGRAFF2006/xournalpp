@@ -170,7 +170,13 @@ void ZoomControl::zoomSequenceChange(double zoom, bool relative, xoj::util::Poin
     // scroll update
     this->zoomWidgetPos += scrollVector;
 
+    const double previousZoom = this->zoom;
     setZoom(zoom);
+    if (this->zoom == previousZoom && isZoomSequenceActive()) {
+        // The zoom listeners were not notified, so XournalView did not scroll to the new position
+        const auto pos = getScrollPositionAfterZoom();
+        view->getLayout()->scrollAbs(pos.x, pos.y);
+    }
 }
 
 void ZoomControl::endZoomSequence() {
