@@ -117,3 +117,5 @@ void RenderJob::renderToBuffer(cairo_t* cr) const {
 }
 
 auto RenderJob::getType() -> JobType { return JOB_TYPE_RENDER; }
+
+auto RenderJob::isOnScreen() const -> bool { return this->view->isVisible(); }

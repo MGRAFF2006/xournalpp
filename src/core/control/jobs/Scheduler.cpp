@@ -1,5 +1,6 @@
 #include "Scheduler.h"
 
+#include <algorithm>  // for find_if
 #include <cinttypes>  // for PRId64
 #include <cstdint>    // for uint64_t
 
@@ -95,8 +96,13 @@ auto Scheduler::getNextJobUnlocked(bool onlyNotRender, bool* hasRenderJobs) -> J
                 }
             }
         } else if (!queue.empty()) {
-            job = queue.front();
-            queue.pop_front();
+            // Pages are queued in document order, together with neighbours that are prepared in advance
+            auto it = std::find_if(queue.begin(), queue.end(), [](const Job* j) { return j->isOnScreen(); });
+            if (it == queue.end()) {
+                it = queue.begin();
+            }
+            job = *it;
+            queue.erase(it);
             xoj_assert(job != nullptr);
 
             return job;

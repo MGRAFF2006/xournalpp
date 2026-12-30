@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <atomic>   // for atomic
 #include <cstddef>  // for size_t
 #include <memory>   // for unique_ptr, shared_ptr
 #include <mutex>    // for mutex
@@ -267,7 +268,7 @@ private:
      */
     Text* oldtext;
 
-    bool visible = false;
+    std::atomic<bool> visible = false;  ///< Written by the UI thread, read by the render thread
     bool selected = false;
 
     xoj::view::Mask buffer;

@@ -52,6 +52,9 @@ public:
 public:
     virtual JobType getType() = 0;
 
+    /// Whether the user is looking at what this job draws. Such jobs go before others of the same priority.
+    virtual bool isOnScreen() const { return false; }
+
 public:
     /**
      * this method is called

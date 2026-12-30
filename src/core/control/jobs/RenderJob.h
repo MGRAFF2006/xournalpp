@@ -32,6 +32,8 @@ protected:
 public:
     JobType getType() override;
 
+    bool isOnScreen() const override;
+
     void* getSource() override;
 
     void run() override;
