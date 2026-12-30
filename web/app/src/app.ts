@@ -16,7 +16,7 @@ const KEYS: Record<string, ToolName> = { p: 'pen', h: 'highlighter', g: 'shape',
 /** The sizes and most of the colours of Xournal++ */
 const WIDTHS: Record<'pen' | 'highlighter', Record<string, string>> = { pen: { '0.42': 'Very fine', '0.85': 'Fine', '1.41': 'Medium', '2.26': 'Thick', '5.67': 'Very thick' }, highlighter: { '2.83': 'Fine', '8.5': 'Medium', '19.84': 'Thick' } };
 const COLOURS: Record<'pen' | 'highlighter', Record<string, string>> = { pen: { Black: '#000000', Blue: '#3333cc', Red: '#ff0000', Green: '#008000', Orange: '#ff8000', Purple: '#8000c0', Gray: '#808080' }, highlighter: { Yellow: '#ffff00', Green: '#00ff00', 'Light blue': '#00c0ff', Pink: '#ff80c0', Orange: '#ff8000' } };
-const HINTS: Partial<Record<ToolName, string>> = { select: 'Draw around things, or tap one.', text: 'Tap where to write, or tap a text to change it.', hand: 'Drag to scroll. Two fingers zoom.', shape: 'Draw a line, triangle, rectangle or circle by hand. It becomes even.' };
+const HINTS: Partial<Record<ToolName, string>> = { select: 'Draw around things, or tap one.', text: 'Tap a place or a text.', hand: 'Drag to scroll. Two fingers zoom.', shape: 'Draw a line, triangle, rectangle or circle by hand. It becomes even.' };
 const choices = { pen: { color: '#000000', width: 1.41 }, shape: { color: '#000000', width: 1.41 }, highlighter: { color: '#ffff00', width: 8.5 }, eraser: { size: 5, whole: false }, text: { color: '#000000', size: 12, follow: true, around: false }, select: { box: false }, finger: false };
 
 const part = <T extends HTMLElement = HTMLElement>(name: string) => document.querySelector<T>(`[data-part="${name}"]`)!;
@@ -315,7 +315,7 @@ let shownColours = '';
 function controls() {
   const drawing = tool === 'highlighter' ? 'highlighter' : 'pen', text = typing.current, looks = text ? { ...text, color: `#${text.color.toString(16).padStart(6, '0')}` } : choices.text, style = tool === 'pen' || tool === 'shape' || tool === 'highlighter' ? choices[tool] : tool === 'text' ? { color: looks.color, width: undefined } : undefined;
   for (const button of document.querySelectorAll<HTMLElement>('[data-tool-button]')) button.setAttribute('aria-pressed', String(button.dataset.toolButton === tool));
-  for (const element of document.querySelectorAll<HTMLElement>('[data-for]')) element.hidden = !element.dataset.for!.split(' ').some(name => name === tool || (name === 'selection' && !!chosen) || (name === 'style' && (!!style || !!chosen)) || (name === 'hint' && !!HINTS[tool] && !chosen));
+  for (const element of document.querySelectorAll<HTMLElement>('[data-for]')) element.hidden = !element.dataset.for!.split(' ').some(name => name === tool || (name === 'selection' && !!chosen) || (name === 'style' && (!!style || !!chosen)) || (name === 'hint' && !!HINTS[tool] && !chosen && !text));
   part('hint').textContent = HINTS[tool] ?? '';
   const palette = COLOURS[drawing]; if (shownColours !== drawing) { shownColours = drawing; part('colours').replaceChildren(...Object.entries(palette).map(([name, value]) => { const button = document.createElement('button'); button.title = name; button.setAttribute('aria-label', name); button.dataset.colour = value; button.style.setProperty('--swatch', value); return button; })); const width = part<HTMLSelectElement>('width'); width.replaceChildren(...Object.entries(WIDTHS[drawing]).map(([value, name]) => new Option(name, value))); }
   if (style) { for (const button of part('colours').children) button.setAttribute('aria-pressed', String((button as HTMLElement).dataset.colour === style.color)); if (style.width) part<HTMLSelectElement>('width').value = String(style.width); part<HTMLInputElement>('colour').value = style.color; }
@@ -324,7 +324,7 @@ function controls() {
   const sizes = part<HTMLSelectElement>('size'), size = String(Math.round(looks.size * 10) / 10); if (![...sizes.options].some(({ value }) => value === size)) sizes.add(new Option(size)); sizes.value = size; part<HTMLInputElement>('follow').checked = looks.follow; part<HTMLInputElement>('around').checked = looks.around;
   part<HTMLSelectElement>('rubber').value = String(choices.eraser.size); part<HTMLSelectElement>('erasing').value = choices.eraser.whole ? 'whole' : 'part'; part<HTMLSelectElement>('way').value = choices.select.box ? 'box' : 'lasso'; part<HTMLInputElement>('finger').checked = choices.finger;
   part('chosen').textContent = chosen ? `${chosen.count} ${chosen.count === 1 ? 'thing' : 'things'}` : '';
-  part<HTMLButtonElement>('undo').disabled = !status.undo; part<HTMLButtonElement>('redo').disabled = !status.redo;
+  part<HTMLButtonElement>('undo').disabled = !status.undo && !text; part<HTMLButtonElement>('redo').disabled = !status.redo;
   if (!open) return;
   part<HTMLInputElement>('page').value = String(open.page + 1); part('count').textContent = `of ${strip.count}`; part('zoom').textContent = `${Math.round(zoom() * 100)}%`;
   part('state').textContent = storeProblem ? `Not kept on this device: ${storeProblem}` : !open.uncopied ? 'The opened file is never changed' : status.changed || storing ? 'Keeping your changes…' : 'Kept on this device. Save a copy to use it elsewhere';

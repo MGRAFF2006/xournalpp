@@ -8,6 +8,7 @@ tools, undo, files and PDFs are Xournal++'s own C++ code, built as WebAssembly (
     src/ink.ts     pen, touch and live line    wasm/core.h   the C interface of the core
     src/strip.ts   pages below each other      src/core      Xournal++
     src/select.ts  frame around a selection
+    src/text.ts    typing, with an invisible text field
     src/drafts.ts  unsaved work (IndexedDB)
 
 ## Build
@@ -26,5 +27,5 @@ them, or in a browser that is too old, the start page says so.
 
 ## Missing so far
 
-Typing text, pictures, stabilizer, curves, axes, setsquare, compass, PDF export, a list of pages, search. What a file
+Pictures, stabilizer, curves, axes, setsquare, compass, PDF export, a list of pages, search. What a file
 contains of these is shown and kept.
