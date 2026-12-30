@@ -374,10 +374,7 @@ if (ENABLE_GTEST)
 endif (ENABLE_GTEST)
 
 ## Man page generation ##
-option(ENABLE_MAN "Generate man pages (needs help2man)" ON)
-if (ENABLE_MAN)
-    add_subdirectory (man)
-endif ()
+add_subdirectory (man)
 
 ## Tests ##
 # ./test is added via src to enable cleaner includes

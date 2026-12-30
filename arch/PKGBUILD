@@ -22,7 +22,7 @@ build() {
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX=/opt/xournalpp-plus \
         -DENABLE_CPPTRACE=OFF \
-        -DENABLE_MAN=OFF \
+        -DWITH_MAN=OFF \
         -DAPP_ID=io.github.mgraff2006.XournalppPlus \
         -DAPP_FOLDER=xournalpp-plus \
         -DAPP_TITLE='Xournal++ Plus'
