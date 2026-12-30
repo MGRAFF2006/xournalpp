@@ -13,7 +13,7 @@ if [ ! -e "$fonts/DejaVuSans.ttf" ]; then
             '*/ttf/DejaVuSerif.ttf' '*/ttf/DejaVuSansMono.ttf'
 fi
 PKG_CONFIG=$work/pkg-config emcmake cmake -S "$here" -B "$work/core" -G Ninja -DCMAKE_BUILD_TYPE=Release -DFONT_DIR="$fonts" \
-    -DCMAKE_FIND_ROOT_PATH="$work/prefix"
+    -DCMAKE_FIND_ROOT_PATH="$work/prefix" -DCORE_LINK_FLAGS="${CORE_LINK_FLAGS:-}"
 cmake --build "$work/core" -- -k 0
 mkdir -p "$work/web"
 cp "$work"/core/xournalpp-core.* "$here/index.html" "$work/web/"

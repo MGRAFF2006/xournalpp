@@ -39,7 +39,10 @@ if (EMSCRIPTEN)
     target_compile_options(core PUBLIC -pthread -fwasm-exceptions -msimd128 -Wno-c++11-narrowing)
     add_executable(xournalpp-core web.cpp)
     target_link_libraries(xournalpp-core core ${DEPS_STATIC_LDFLAGS})
-    target_link_options(xournalpp-core PRIVATE -pthread -fwasm-exceptions -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB
+    # GLib, pango and others call functions through mismatching types, which WebAssembly only allows with this
+    # emulation. It costs some speed and size. Correcting those calls would be the better way.
+    target_link_options(xournalpp-core PRIVATE -sEMULATE_FUNCTION_POINTER_CASTS=1 -sBINARYEN_EXTRA_PASSES=--pass-arg=max-func-params@32
+            ${CORE_LINK_FLAGS} -pthread -fwasm-exceptions -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB
             -sSTACK_SIZE=1MB -sPTHREAD_POOL_SIZE=2 "--embed-file=${FONT_DIR}@/usr/share/fonts" -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web,worker
             -sEXPORTED_FUNCTIONS=_malloc,_free,_core_open,_core_error,_core_page_width,_core_page_height,_core_page_elements,_core_render,_core_add_stroke,_core_erase,_core_erase_end,_core_undo,_core_redo,_core_save
             -sEXPORTED_RUNTIME_METHODS=FS,HEAPU8,HEAPF64,ccall,UTF8ToString)
