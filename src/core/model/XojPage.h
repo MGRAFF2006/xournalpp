@@ -11,10 +11,12 @@
 
 #pragma once
 
-#include <cstddef>   // for size_t
-#include <optional>  // for optional
-#include <string>    // for string
-#include <vector>    // for vector
+#include <cstddef>  // for size_t
+#include <memory>
+#include <optional>
+#include <shared_mutex>  // for optional
+#include <string>        // for string
+#include <vector>        // for vector
 
 #include "util/Color.h"  // for Color
 #include "util/PointerContainerView.h"
@@ -86,8 +88,15 @@ public:
      * Copies this page an all it's contents to a new page
      */
     XojPage* clone();
+    bool refreshTextLayout();  ///< Caller holds the document lock, or owns an unattached page.
+    void setDocumentMutex(const std::shared_ptr<std::shared_mutex>& mutex) { documentMutex = mutex; }
+
+protected:
+    bool prepareTextLayoutChange(bool documentAlreadyLocked = false) override;
 
 private:
+    std::weak_ptr<std::shared_mutex> documentMutex;
+
     /**
      * The Background image if any
      */

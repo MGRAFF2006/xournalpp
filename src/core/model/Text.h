@@ -27,6 +27,8 @@
 class ObjectInputStream;
 class ObjectOutputStream;
 class XojPdfRectangle;
+class XojPage;
+class TextLayout;
 
 class Text: public RectangularElement, public AudioContent {
 public:
@@ -50,6 +52,14 @@ public:
 
     xoj::util::GObjectSPtr<PangoLayout> createPangoLayout() const;
     void updatePangoFont(PangoLayout* layout) const;
+    TextLayout createLayout() const;
+    TextLayout createLayout(PangoLayout* source, double width) const;
+    void setFollowPage(bool enabled);
+    bool getFollowPage() const { return followPage; }
+    void setFlowAroundDrawings(bool enabled);
+    bool getFlowAroundDrawings() const { return flowAroundDrawings; }
+    /// Refresh derived geometry after page edits; never stores a pointer to the page.
+    bool updateLayoutContext(const XojPage& page);
 
     /// Set the text's wrapping width. Use Text::NO_WRAP to disable wrapping
     void setWrap(double wrap);
@@ -60,7 +70,10 @@ public:
     void setAlignment(TextAlignment a);
     inline TextAlignment getAlign() const { return align; }
 
-    inline void setJustify(bool j) { this->justify = j; }
+    inline void setJustify(bool j) {
+        this->justify = j;
+        sizeCalculated = false;
+    }
     inline bool getJustify() const { return justify; }
 
     auto cloneText() const -> std::unique_ptr<Text>;
@@ -101,5 +114,10 @@ private:
     TextAlignment align = TextAlignment::LEFT;
     bool justify = false;  ///< Stretch whitespaces to make all complete lines have the same width
 
+    bool followPage = false;
+    bool flowAroundDrawings = false;
+    double lineSpacing = 0;
+    xoj::util::Point<double> layoutOffset;
+    std::vector<xoj::util::Rectangle<double>> obstacles;
     bool inEditing = false;
 };

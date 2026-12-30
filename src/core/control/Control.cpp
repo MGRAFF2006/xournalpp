@@ -1249,6 +1249,13 @@ void Control::toolChanged() {
     if (enableTextAlign) {
         this->actionDB->setActionState(Action::TEXT_ALIGNMENT, toolHandler->getActiveTool()->getTextAlignment());
     }
+    this->actionDB->enableAction(Action::TEXT_FOLLOW_PAGE, type == TOOL_TEXT);
+    this->actionDB->enableAction(Action::TEXT_FLOW_DRAWINGS, type == TOOL_TEXT);
+    if (type == TOOL_TEXT) {
+        const auto& textTool = toolHandler->getTool(TOOL_TEXT);
+        this->actionDB->setActionState(Action::TEXT_FOLLOW_PAGE, textTool.getTextFollowPage());
+        this->actionDB->setActionState(Action::TEXT_FLOW_DRAWINGS, textTool.getTextFlowDrawings());
+    }
     bool enableTextJustify = toolHandler->hasCapability(TOOL_CAP_JUSTIFY);
     this->actionDB->enableAction(Action::TEXT_JUSTIFY, enableTextJustify);
     if (enableTextAlign) {
@@ -2388,6 +2395,8 @@ void Control::clipboardPasteText(string text) {
     t->setColor(toolHandler->getTool(TOOL_TEXT).getColor());
     t->setAlignment(toolHandler->getTool(TOOL_TEXT).getTextAlignment());
     t->setJustify(toolHandler->getTool(TOOL_TEXT).getTextJustify());
+    t->setFollowPage(toolHandler->getTool(TOOL_TEXT).getTextFollowPage());
+    t->setFlowAroundDrawings(toolHandler->getTool(TOOL_TEXT).getTextFlowDrawings());
 
     clipboardPaste(std::move(t));
 }

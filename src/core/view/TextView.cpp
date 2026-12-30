@@ -3,10 +3,11 @@
 #include <algorithm>  // for max
 #include <cstddef>    // for size_t
 
-#include "model/Text.h"           // for Text
-#include "util/Color.h"           // for cairo_set_source_rgbi
-#include "util/Matrix.h"          // for Matrix
-#include "util/StringUtils.h"     // for StringUtils
+#include "model/Text.h"  // for Text
+#include "model/TextLayout.h"
+#include "util/Color.h"        // for cairo_set_source_rgbi
+#include "util/Matrix.h"       // for Matrix
+#include "util/StringUtils.h"  // for StringUtils
 #include "util/raii/CairoWrappers.h"
 #include "util/raii/GObjectSPtr.h"
 #include "view/View.h"            // for Context, OPACITY_NO_AUDIO, view
@@ -50,5 +51,5 @@ void TextView::draw(const Context& ctx) const {
     const std::string& content = text->getText();
     pango_layout_set_text(layout.get(), content.c_str(), static_cast<int>(content.length()));
 
-    pango_cairo_show_layout(ctx.cr, layout.get());
+    text->createLayout(layout.get(), text->getWrap()).draw(ctx.cr);
 }

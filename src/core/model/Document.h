@@ -173,11 +173,12 @@ private:
     /**
      * The lock of the document
      */
-    std::shared_mutex documentLock;
+    std::shared_ptr<std::shared_mutex> documentLock = std::make_shared<std::shared_mutex>();
 };
 
 template <class InputIter>
 void Document::addPages(InputIter first, InputIter last) {
+    for (auto it = first; it != last; ++it) (*it)->setDocumentMutex(documentLock);
     this->pages.insert(this->pages.end(), first, last);
     this->pageIndex.reset();
     updateIndexPageNumbers();

@@ -19,9 +19,11 @@
 #include <pango/pango.h>  // for PangoAttrList, PangoLayout
 
 #include "model/OverlayBase.h"
+#include "model/PageListener.h"
 #include "model/PageRef.h"  // for PageRef
 #include "model/Text.h"
-#include "util/Color.h"     // for Color
+#include "model/TextLayout.h"
+#include "util/Color.h"  // for Color
 #include "util/Range.h"
 #include "util/raii/CStringWrapper.h"
 #include "util/raii/GObjectSPtr.h"
@@ -40,13 +42,13 @@ template <class T>
 class DispatchPool;
 template <class T>
 struct Point;
-};
+};  // namespace xoj::util
 
 namespace xoj::view {
 class TextEditionView;
 };
 
-class TextEditor: public OverlayBase {
+class TextEditor: public OverlayBase, public PageListener {
 public:
     TextEditor(Control* control, const PageRef& page, GtkWidget* xournalWidget, double x, double y);
     virtual ~TextEditor();
@@ -75,6 +77,14 @@ public:
     void setColor(Color color);
     void setAlignment(TextAlignment al);
     void setJustify(bool justify);
+    void setFollowPage(bool enabled);
+    void setFlowAroundDrawings(bool enabled);
+    void pageChanged() override;
+    void rectChanged(xoj::util::Rectangle<double>&) override { pageChanged(); }
+    void rangeChanged(Range&) override { pageChanged(); }
+    void elementChanged(const Element*) override { pageChanged(); }
+    void elementsChanged(const std::vector<const Element*>&, const Range&) override { pageChanged(); }
+    const TextLayout& getTextLayout() const;
 
     PangoLayout* getUpToDateLayout() const;
 
@@ -182,6 +192,7 @@ private:
 
     enum class LayoutStatus { UP_TO_DATE, NEEDS_ATTRIBUTES_UPDATE, NEEDS_PARAMETERS_UPDATE, NEEDS_COMPLETE_UPDATE };
     mutable LayoutStatus layoutStatus;
+    mutable std::unique_ptr<TextLayout> positionedLayout;
 
     // InputMethod preedit data
     int preeditCursor;
@@ -206,7 +217,8 @@ private:
     std::unique_ptr<FlyingClickableIcon> moveIcon;
     std::unique_ptr<FlyingClickableIcon> extendIcon;
 
-    double currentWrapWidth;  ///< Wrap width. May differ from textElement->getWrap() while resizing the text area
+    mutable double
+            currentWrapWidth;  ///< Wrap width. May differ from textElement->getWrap() while resizing the text area
 
     /**
      * (The virtual cursor is used when moving the cursor vertically (e.g. pressing up arrow), to get a good "vertical

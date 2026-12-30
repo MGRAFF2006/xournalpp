@@ -32,13 +32,18 @@ auto onScrolledwindowMainScrollEvent(GtkWidget* widget, GdkEventScroll* event, Z
     }
 
     if (state & GDK_CONTROL_MASK) {
-        auto direction =
-                (event->direction == GDK_SCROLL_UP || (event->direction == GDK_SCROLL_SMOOTH && event->delta_y < 0)) ?
-                        ZOOM_IN :
-                        ZOOM_OUT;
+        double delta = 0;
+        if (event->direction == GDK_SCROLL_SMOOTH) {
+            if (!event->is_stop)
+                delta = -event->delta_y;
+        } else if (event->direction == GDK_SCROLL_UP) {
+            delta = 1;
+        } else if (event->direction == GDK_SCROLL_DOWN) {
+            delta = -1;
+        }
         xoj::util::Point<double> center;
         gdk_event_get_coords((GdkEvent*)event, &center.x, &center.y);
-        zoom->zoomScroll(direction, center);
+        zoom->zoomScroll(delta, center);
         return true;
     }
 
@@ -47,7 +52,7 @@ auto onScrolledwindowMainScrollEvent(GtkWidget* widget, GdkEventScroll* event, Z
 }
 
 auto onTouchpadPinchEvent(GtkWidget* widget, GdkEventTouchpadPinch* event, ZoomControl* zoom) -> bool {
-    if (event->type == GDK_TOUCHPAD_PINCH && event->n_fingers == 2) {
+    if (event->type == GDK_TOUCHPAD_PINCH && event->n_fingers == 2 && !zoom->isZoomPresentationMode()) {
         switch (event->phase) {
             case GDK_TOUCHPAD_GESTURE_PHASE_BEGIN: {
                 if (zoom->isZoomFitMode()) {
@@ -59,7 +64,9 @@ auto onTouchpadPinchEvent(GtkWidget* widget, GdkEventTouchpadPinch* event, ZoomC
                 break;
             }
             case GDK_TOUCHPAD_GESTURE_PHASE_UPDATE:
-                zoom->zoomSequenceChange(event->scale, true);
+                if (zoom->isZoomSequenceActive()) {
+                    zoom->zoomSequenceChange(event->scale, true, {event->dx, event->dy});
+                }
                 break;
             case GDK_TOUCHPAD_GESTURE_PHASE_END:
                 zoom->endZoomSequence();
@@ -106,17 +113,17 @@ void ZoomControl::zoomOneStep(ZoomDirection direction) {
 
 
 void ZoomControl::zoomScroll(ZoomDirection direction, xoj::util::Point<double> zoomCenter) {
-    if (this->zoomPresentationMode) {
+    zoomScroll(direction == ZOOM_IN ? 1.0 : -1.0, zoomCenter);
+}
+
+void ZoomControl::zoomScroll(double delta, xoj::util::Point<double> zoomCenter) {
+    if (zoomPresentationMode || delta == 0 || !std::isfinite(delta))
         return;
-    }
-
-    if (this->isZoomFitMode()) {
-        this->setZoomFitMode(false);
-    }
-
-    double newZoom = this->withZoomStep(direction, this->control->getSettings()->getZoomStepScroll() / 100.);
+    setZoomFitMode(false);
+    // A fractional smooth-scroll delta must produce a fractional zoom step.
+    const double newZoom = zoom * std::pow(1 + control->getSettings()->getZoomStepScroll() / 100., delta);
     startZoomSequence(zoomCenter);
-    this->zoomSequenceChange(newZoom, false);
+    zoomSequenceChange(newZoom, false);
     endZoomSequence();
 }
 
@@ -132,6 +139,7 @@ void ZoomControl::startZoomSequence(xoj::util::Point<double> zoomCenter) {
 
     auto rect = getVisibleRect();
     auto view_pos = xoj::util::Point{rect.x, rect.y};
+    sequenceInitialScroll = view_pos;
 
     // Not everything changes size as we zoom in/out: the padding remains constant
     auto fixedPadding = view->getLayout()->getFixedPaddingBeforePoint(view_pos + this->zoomWidgetPos);
@@ -159,6 +167,12 @@ void ZoomControl::zoomSequenceChange(double zoom, bool relative) {
 }
 
 void ZoomControl::zoomSequenceChange(double zoom, bool relative, xoj::util::Point<double> scrollVector) {
+    if (!std::isfinite(zoom) || zoom <= 0 || !std::isfinite(scrollVector.x) || !std::isfinite(scrollVector.y))
+        return;
+    if (!isZoomSequenceActive()) {
+        zoomSequenceChange(zoom, relative);
+        return;
+    }
     if (relative) {
         if (isZoomSequenceActive()) {
             zoom *= zoomSequenceStart;
@@ -170,7 +184,15 @@ void ZoomControl::zoomSequenceChange(double zoom, bool relative, xoj::util::Poin
     // scroll update
     this->zoomWidgetPos += scrollVector;
 
-    setZoom(zoom);
+    if (!std::isfinite(zoom) || zoom <= 0)
+        return;
+    if (std::clamp(zoom, zoomMin, zoomMax) == this->zoom) {
+        // Panning still matters at unchanged scale, including at zoom limits.
+        auto pos = getScrollPositionAfterZoom();
+        view->getLayout()->scrollAbs(pos.x, pos.y);
+    } else {
+        setZoom(zoom);
+    }
 }
 
 void ZoomControl::endZoomSequence() {
@@ -181,6 +203,7 @@ void ZoomControl::endZoomSequence() {
 void ZoomControl::cancelZoomSequence() {
     if (isZoomSequenceActive()) {
         setZoom(zoomSequenceStart);
+        view->getLayout()->scrollAbs(sequenceInitialScroll.x, sequenceInitialScroll.y);
         endZoomSequence();
     }
 }
@@ -250,6 +273,8 @@ auto ZoomControl::getZoom() const -> double { return this->zoom; }
 auto ZoomControl::getZoomReal() const -> double { return this->zoom / this->zoom100Value; }
 
 void ZoomControl::setZoom(double zoomI) {
+    if (!std::isfinite(zoomI) || zoomI <= 0)
+        return;
     zoomI = std::clamp(zoomI, this->zoomMin, this->zoomMax);
     if (this->zoom == zoomI) {
         return;

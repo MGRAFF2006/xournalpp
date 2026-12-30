@@ -571,6 +571,8 @@ void XournalView::zoomChanged() {
 }
 
 void XournalView::pageSizeChanged(size_t page) {
+    if (auto model = control->getDocument()->getPage(page))
+        model->firePageChanged();
     layoutPages();
     if (page != npos && page < this->viewPages.size()) {
         this->viewPages[page]->rerenderPage(/* sizeChanged */ true);
@@ -578,6 +580,8 @@ void XournalView::pageSizeChanged(size_t page) {
 }
 
 void XournalView::pageChanged(size_t page) {
+    if (auto model = control->getDocument()->getPage(page))
+        model->firePageChanged();
     if (page != npos && page < this->viewPages.size()) {
         this->viewPages[page]->rerenderPage();
     }

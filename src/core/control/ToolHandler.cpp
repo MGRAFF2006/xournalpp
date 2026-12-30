@@ -492,6 +492,8 @@ void ToolHandler::saveState() const {
 
         if (tool->hasCapability(TOOL_CAP_JUSTIFY)) {
             st.setBool("justify", tool->getTextJustify());
+            st.setBool("followPage", tool->getTextFollowPage());
+            st.setBool("flowDrawings", tool->getTextFlowDrawings());
         }
     }
 
@@ -575,6 +577,13 @@ void ToolHandler::loadState() {
             bool justify;
             if (tool->hasCapability(TOOL_CAP_JUSTIFY) && st.getBool("justify", justify)) {
                 tool->setTextJustify(justify);
+            }
+            if (tool->hasCapability(TOOL_CAP_JUSTIFY)) {
+                bool enabled;
+                if (st.getBool("followPage", enabled))
+                    tool->setTextFollowPage(enabled);
+                if (st.getBool("flowDrawings", enabled))
+                    tool->setTextFlowDrawings(enabled);
             }
         }
     }

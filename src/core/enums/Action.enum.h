@@ -142,6 +142,8 @@ enum class Action : size_t {
     FONT,  ///< Action whose state is the font's description
     TEXT_ALIGNMENT,
     TEXT_JUSTIFY,
+    TEXT_FOLLOW_PAGE,
+    TEXT_FLOW_DRAWINGS,
 
     // Plugin Menu
     PLUGIN_MANAGER,

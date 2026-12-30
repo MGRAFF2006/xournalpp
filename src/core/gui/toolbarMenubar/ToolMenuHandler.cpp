@@ -443,6 +443,10 @@ void ToolMenuHandler::initToolItems() {
     emplaceCustomItemWithTarget("HAND", Cat::SELECTION, Action::SELECT_TOOL, TOOL_HAND, "hand", _("Hand"));
 
     emplaceItem<FontButton>("SELECT_FONT", *control->getActionDatabase());
+    emplaceStockItemTgl("TEXT_FOLLOW_PAGE", Cat::TOOLS, Action::TEXT_FOLLOW_PAGE, "format-justify-left",
+                        _("Follow page ruling and margins"));
+    emplaceStockItemTgl("TEXT_FLOW_DRAWINGS", Cat::TOOLS, Action::TEXT_FLOW_DRAWINGS, "format-indent-more",
+                        _("Flow text around drawings"));
     emplaceStockItemTgl("FORMAT_JUSTIFY", Cat::TOOLS, Action::TEXT_JUSTIFY, "format-justify-fill", _("Justify text"));
     emplaceStockItemWithTarget("FORMAT_ALIGN_LEFT", Cat::TOOLS, Action::TEXT_ALIGNMENT, TextAlignment::LEFT,
                                "format-justify-left", _("Align text to the left"));

@@ -1,5 +1,7 @@
 #include "Text.h"
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <utility>  // for move
 
@@ -18,6 +20,10 @@
 #include "util/safe_casts.h"                      // for round_cast
 #include "util/serializing/ObjectInputStream.h"   // for ObjectInputStream
 #include "util/serializing/ObjectOutputStream.h"  // for ObjectOutputStream
+
+#include "BackgroundConfig.h"
+#include "TextLayout.h"
+#include "XojPage.h"
 
 using xoj::util::Rectangle;
 
@@ -39,6 +45,11 @@ auto Text::cloneText() const -> std::unique_ptr<Text> {
     text->wrapWidth = this->wrapWidth;
     text->align = this->align;
     text->justify = this->justify;
+    text->followPage = followPage;
+    text->flowAroundDrawings = flowAroundDrawings;
+    text->lineSpacing = lineSpacing;
+    text->layoutOffset = layoutOffset;
+    text->obstacles = obstacles;
 
     return text;
 }
@@ -98,10 +109,7 @@ Text::Boxes Text::computeBoxesForLayout(PangoLayout* layout, double wrapWidth) {
 }
 
 void Text::calcSize() const {
-    auto layout = createPangoLayout();
-    pango_layout_set_text(layout.get(), this->text.c_str(), static_cast<int>(this->text.length()));
-
-    auto boxes = computeBoxesForLayout(layout.get(), this->wrapWidth);
+    auto boxes = createLayout().getBoxes();
     this->naturalSize = boxes.theoreticalSize;
     this->effectiveBounds = boxes.effectiveBounds;
 
@@ -123,6 +131,7 @@ auto Text::createPangoLayout() const -> xoj::util::GObjectSPtr<PangoLayout> {
     pango_layout_set_width(layout.get(),
                            this->wrapWidth == NO_WRAP ? -1 : round_cast<int>(this->wrapWidth * PANGO_SCALE));
 
+    pango_layout_set_wrap(layout.get(), followPage || flowAroundDrawings ? PANGO_WRAP_WORD_CHAR : PANGO_WRAP_WORD);
     pango_layout_set_justify(layout.get(), this->justify);
     pango_layout_set_alignment(layout.get(), this->align.toPango());
 
@@ -157,7 +166,8 @@ void Text::serialize(ObjectOutputStream& out) const {
 
     out.writeDouble(this->wrapWidth);
     out.writeInt(static_cast<int>(this->align));
-    out.writeInt(this->justify);
+    out.writeInt(static_cast<int>(justify) | (static_cast<int>(followPage) << 1) |
+                 (static_cast<int>(flowAroundDrawings) << 2));
 
     out.endObject();
 }
@@ -175,7 +185,10 @@ void Text::readSerialized(ObjectInputStream& in) {
     this->wrapWidth = in.readDouble();
     this->align = static_cast<TextAlignment::Value>(in.readInt());
     this->align.validate();
-    this->justify = in.readInt() != 0;
+    const int flags = in.readInt();
+    justify = (flags & 1) != 0;
+    followPage = (flags & 2) != 0;
+    flowAroundDrawings = (flags & 4) != 0;
 
     in.endObject();
 }
@@ -186,30 +199,148 @@ auto Text::findText(const std::string& search) const -> std::vector<XojPdfRectan
         return {};
     }
 
-    auto layout = this->createPangoLayout();
-    pango_layout_set_text(layout.get(), this->text.c_str(), static_cast<int>(this->text.length()));
-
-
-    std::string text = StringUtils::toLowerCase(this->text);
+    auto layout = createLayout();
+    std::string folded = StringUtils::toLowerCase(text);
+    std::vector<int> starts, ends;
+    for (const char* p = text.c_str(); *p;) {
+        const char* next = g_utf8_next_char(p);
+        auto part = StringUtils::toLowerCase(std::string(p, next));
+        starts.insert(starts.end(), part.size(), static_cast<int>(p - text.c_str()));
+        ends.insert(ends.end(), part.size(), static_cast<int>(next - text.c_str()));
+        p = next;
+    }
     std::string pattern = StringUtils::toLowerCase(search);
-
-    const auto& origin = this->getOrigin();
-
     std::vector<XojPdfRectangle> list;
-
-    for (size_t pos = text.find(pattern); pos != std::string::npos; pos = text.find(pattern, pos + 1)) {
-        XojPdfRectangle mark;
-        PangoRectangle rect = {0};
-        pango_layout_index_to_pos(layout.get(), static_cast<int>(pos), &rect);
-        mark.x1 = (static_cast<double>(rect.x)) / PANGO_SCALE + origin.x;
-        mark.y1 = (static_cast<double>(rect.y)) / PANGO_SCALE + origin.y;
-
-        pango_layout_index_to_pos(layout.get(), static_cast<int>(pos + patternLength - 1), &rect);
-        mark.x2 = (static_cast<double>(rect.x) + rect.width) / PANGO_SCALE + origin.x;
-        mark.y2 = (static_cast<double>(rect.y) + rect.height) / PANGO_SCALE + origin.y;
-
-        list.push_back(mark);
+    for (size_t pos = folded.find(pattern); pos != std::string::npos; pos = folded.find(pattern, pos + 1)) {
+        const int begin = starts[pos];
+        const int end = ends[pos + pattern.size() - 1];
+        Range match;
+        for (int index = begin; index < end;) {
+            auto r = layout.indexToPos(index);
+            Rectangle<double> box{static_cast<double>(std::min(r.x, r.x + r.width)) / PANGO_SCALE,
+                                  static_cast<double>(r.y) / PANGO_SCALE,
+                                  static_cast<double>(std::abs(r.width)) / PANGO_SCALE,
+                                  static_cast<double>(r.height) / PANGO_SCALE};
+            auto b = getTransformation() * box;
+            match.addPoint(b.x, b.y);
+            match.addPoint(b.x + b.width, b.y + b.height);
+            index = static_cast<int>(g_utf8_next_char(text.c_str() + index) - text.c_str());
+        }
+        list.emplace_back(match.minX, match.minY, match.maxX, match.maxY);
     }
 
     return list;
+}
+
+TextLayout Text::createLayout() const {
+    auto layout = createPangoLayout();
+    pango_layout_set_text(layout.get(), text.c_str(), static_cast<int>(text.size()));
+    return createLayout(layout.get(), wrapWidth);
+}
+
+TextLayout Text::createLayout(PangoLayout* source, double width) const {
+    return TextLayout(source, width, lineSpacing, obstacles, layoutOffset);
+}
+
+void Text::setFollowPage(bool enabled) {
+    if (followPage && !enabled) {
+        // Leaving page alignment keeps the box at its current visible position.
+        setTransformation(getTransformation().translate(layoutOffset.x, layoutOffset.y));
+    }
+    followPage = enabled;
+    if (!enabled) {
+        lineSpacing = 0;
+        layoutOffset = {0, 0};
+    }
+    sizeCalculated = false;
+}
+
+void Text::setFlowAroundDrawings(bool enabled) {
+    flowAroundDrawings = enabled;
+    if (!enabled)
+        obstacles.clear();
+    sizeCalculated = false;
+}
+
+bool Text::updateLayoutContext(const XojPage& page) {
+    const auto oldMatrix = getTransformation();
+    const double oldWrap = wrapWidth;
+    const double oldSpacing = lineSpacing;
+    auto oldObstacles = obstacles;
+    const auto oldOffset = layoutOffset;
+    layoutOffset = {0, 0};
+    lineSpacing = 0;
+    auto matrix = oldMatrix;
+    auto type = page.getBackgroundType();
+    const bool ruled = type.format == PageTypeFormat::Ruled || type.format == PageTypeFormat::Lined;
+    if (followPage && ruled && matrix.xy == 0 && matrix.yx == 0 && matrix.xx > 0 && matrix.yy > 0) {
+        BackgroundConfig config(type.config);
+        double spacing = 24;
+        config.loadValue(background_config_strings::CFG_RASTER, spacing);
+        if (!std::isfinite(spacing) || spacing <= 0)
+            spacing = 24;
+        double left = 20;
+        double right = page.getWidth() - 20;
+        if (type.format == PageTypeFormat::Lined) {
+            double margin = 72;
+            config.loadValue(background_config_strings::CFG_MARGIN, margin);
+            if (std::isfinite(margin)) {
+                if (margin < 0)
+                    right = page.getWidth() + margin;
+                else
+                    left = margin;
+            }
+        }
+        left = std::clamp(left, 0.0, std::max(0.0, page.getWidth() - 1));
+        right = std::clamp(right, left + 1, std::max(left + 1, page.getWidth()));
+        matrix.shift.x = std::clamp(matrix.shift.x, left, std::max(left, right - 2 * getFontSize() * matrix.xx));
+        auto layout = createPangoLayout();
+        const double baseline = static_cast<double>(pango_layout_get_baseline(layout.get())) / PANGO_SCALE * matrix.yy;
+        const double first = 80;
+        double rule = first + std::round((matrix.shift.y + baseline - first) / spacing) * spacing;
+        rule = std::max(first, rule);
+        matrix.shift.y = rule - baseline;
+        lineSpacing = spacing / matrix.yy;
+        wrapWidth = (right - matrix.shift.x) / matrix.xx;
+    } else if (flowAroundDrawings && wrapWidth == NO_WRAP) {
+        wrapWidth = std::max(1.0, page.getWidth() - matrix.shift.x - 20);
+    }
+    layoutOffset = oldMatrix.inverse() * matrix.shift;
+    obstacles.clear();
+    if (flowAroundDrawings) {
+        auto inverse = oldMatrix.inverse();
+        for (const auto* layer: page.getLayersView()) {
+            if (!layer->isVisible())
+                continue;
+            for (const auto* element: layer->getElementsView()) {
+                if (element->getType() != ELEMENT_STROKE && element->getType() != ELEMENT_IMAGE)
+                    continue;
+                auto b = element->getBoundingBox();
+                constexpr double clearance = 4;
+                b.x -= clearance;
+                b.y -= clearance;
+                b.width += 2 * clearance;
+                b.height += 2 * clearance;
+                auto local = inverse * b;
+                local.x -= layoutOffset.x;
+                local.y -= layoutOffset.y;
+                obstacles.push_back(local);
+            }
+        }
+    }
+    bool changed = layoutOffset.x != oldOffset.x || layoutOffset.y != oldOffset.y || wrapWidth != oldWrap ||
+                   lineSpacing != oldSpacing || obstacles.size() != oldObstacles.size();
+    if (!changed) {
+        for (size_t i = 0; i < obstacles.size(); ++i) {
+            auto a = obstacles[i];
+            auto b = oldObstacles[i];
+            if (a.x != b.x || a.y != b.y || a.width != b.width || a.height != b.height) {
+                changed = true;
+                break;
+            }
+        }
+    }
+    if (changed)
+        sizeCalculated = false;
+    return changed;
 }

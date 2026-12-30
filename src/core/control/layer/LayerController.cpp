@@ -139,7 +139,11 @@ void LayerController::fireRebuildLayerMenu() {
 }
 
 void LayerController::fireLayerVisibilityChanged() {
-    for (LayerCtrlListener* l: this->listener) { l->layerVisibilityChanged(); }
+    if (auto page = getCurrentPage())
+        page->firePageChanged();
+    for (LayerCtrlListener* l: this->listener) {
+        l->layerVisibilityChanged();
+    }
 
     // Rerenders the page - Todo: make this another listener
     control->getWindow()->getXournal()->layerChanged(selectedPage);

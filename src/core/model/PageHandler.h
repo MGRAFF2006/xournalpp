@@ -39,7 +39,11 @@ public:
      * before and after they were changed
      */
     void fireElementsChanged(const std::vector<const Element*>& elements, Range range = Range());
-    void firePageChanged();
+    /// Eraser finalization already holds the document lock.
+    void firePageChanged(bool documentAlreadyLocked = false);
+
+protected:
+    virtual bool prepareTextLayoutChange(bool documentAlreadyLocked = false) { return false; }
 
 private:
     void addListener(PageListener* l);

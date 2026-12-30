@@ -219,7 +219,7 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
             const XojFont& f = t->getFont();
 
             text->setAttrib(xoj::xml_attrs::FONT_STR, f.getName().c_str());
-            if (isMatrixHomogeneousScaling(*t)) {
+            if (isMatrixHomogeneousScaling(*t) && !t->getFollowPage() && !t->getFlowAroundDrawings()) {
                 // Save as file version 4 for backward compatibility
                 text->setAttrib(xoj::xml_attrs::SIZE_STR, t->getTransformation().xx * f.getSize());
                 const auto& origin = t->getTransformation().shift;
@@ -230,6 +230,10 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
                 text->setAttrib(xoj::xml_attrs::MATRIX_STR, makeMatrixVector(*t));
             }
             text->setAttrib(xoj::xml_attrs::COLOR_STR, getColorStr(t->getColor()).c_str());
+            if (t->getFollowPage())
+                text->setAttrib(xoj::xml_attrs::FOLLOW_PAGE_STR, xoj::xml_values::TRUE_STR);
+            if (t->getFlowAroundDrawings())
+                text->setAttrib(xoj::xml_attrs::FLOW_DRAWINGS_STR, xoj::xml_values::TRUE_STR);
             if (auto w = t->getWrap(); w != Text::NO_WRAP) {
                 text->setAttrib(xoj::xml_attrs::WRAP_STR, w);
             }
