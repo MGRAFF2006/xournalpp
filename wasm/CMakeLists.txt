@@ -34,20 +34,16 @@ target_include_directories(core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/shim ${CMAKE_
         ${root}/src/core ${root}/src/util/include ${root}/src/util ${DEPS_INCLUDE_DIRS})
 target_compile_options(core PUBLIC -Wno-deprecated-declarations "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/shim/std.h")
 
-add_executable(core-bench bench.cpp)
 if (EMSCRIPTEN)
-    target_compile_options(core PUBLIC -pthread -fwasm-exceptions -msimd128)
-    set(common -pthread -fwasm-exceptions -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB -sSTACK_SIZE=1MB
-            -sPTHREAD_POOL_SIZE=2 "--embed-file=${FONT_DIR}@/usr/share/fonts")
-    target_link_libraries(core-bench core ${DEPS_STATIC_LDFLAGS})
-    # Reads and writes the files of the host, to run in Node
-    target_link_options(core-bench PRIVATE ${common} -sNODERAWFS=1 -sENVIRONMENT=node,worker -sEXIT_RUNTIME=1)
-
+    # One index in Layer.cpp narrows where long has 32 bits
+    target_compile_options(core PUBLIC -pthread -fwasm-exceptions -msimd128 -Wno-c++11-narrowing)
     add_executable(xournalpp-core web.cpp)
     target_link_libraries(xournalpp-core core ${DEPS_STATIC_LDFLAGS})
-    target_link_options(xournalpp-core PRIVATE ${common} -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web,worker
+    target_link_options(xournalpp-core PRIVATE -pthread -fwasm-exceptions -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB
+            -sSTACK_SIZE=1MB -sPTHREAD_POOL_SIZE=2 "--embed-file=${FONT_DIR}@/usr/share/fonts" -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web,worker
             -sEXPORTED_FUNCTIONS=_malloc,_free,_core_open,_core_error,_core_page_width,_core_page_height,_core_page_elements,_core_render,_core_add_stroke,_core_erase,_core_erase_end,_core_undo,_core_redo,_core_save
             -sEXPORTED_RUNTIME_METHODS=FS,HEAPU8,HEAPF64,ccall,UTF8ToString)
 else ()
+    add_executable(core-bench bench.cpp)
     target_link_libraries(core-bench core ${DEPS_LDFLAGS})
 endif ()

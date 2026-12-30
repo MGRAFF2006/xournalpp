@@ -3,6 +3,7 @@
 #include <cstring>
 
 #include <gdk/gdk.h>
+#include <gio/gio.h>
 
 void gdk_cairo_set_source_rgba(cairo_t* cr, const GdkRGBA* c) {
     cairo_set_source_rgba(cr, c->red, c->green, c->blue, c->alpha);
@@ -35,3 +36,8 @@ void gdk_cairo_set_source_pixbuf(cairo_t* cr, const GdkPixbuf* pixbuf, double x,
 guint gdk_threads_add_idle_full(gint priority, GSourceFunc function, gpointer data, GDestroyNotify notify) {
     return g_idle_add_full(priority, function, data, notify);
 }
+
+#ifdef __EMSCRIPTEN__
+// GIO's application class mentions this function, which GLib leaves out here. Nothing in the core starts an application.
+extern "C" GInputStream* g_unix_input_stream_new(gint, gboolean) { g_error("not available in a browser"); }
+#endif
