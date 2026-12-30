@@ -174,6 +174,14 @@ TEST_F(AttachedPdfTest, WritesExactlyTheSamePdf) {
     EXPECT_EQ(content(folder / "note.xopp.bg.pdf"), content(source));
 }
 
+TEST_F(AttachedPdfTest, AcceptsAPdfWithSomethingInFrontOfIt) {
+    const auto odd = folder / "odd.pdf";
+    std::ofstream(odd, std::ios::binary) << "some mail header\n" << content(makePdf("two.pdf", 2));
+    auto doc = annotate(odd);
+    EXPECT_EQ(save(*doc, folder / "note.xopp"), "");
+    EXPECT_EQ(load(folder / "note.xopp"), Pages(2, 2));
+}
+
 TEST_F(AttachedPdfTest, AnUnusableAttachmentPathLeavesTheOldNote) {
     auto two = annotate(makePdf("two.pdf", 2)), three = annotate(makePdf("three.pdf", 3));
     const auto note = folder / "note.xopp";

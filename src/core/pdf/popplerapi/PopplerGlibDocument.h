@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <cstdint>  // for uintmax_t
 #include <cstddef>  // for size_t
 #include <memory>
 #include <mutex>
@@ -50,4 +51,5 @@ public:
 private:
     PopplerDocument* document = nullptr;
     std::shared_ptr<std::mutex> mutex;
+    uintmax_t contentSize = 0;  ///< Of the PDF as it was loaded, or 0 if unknown
 };

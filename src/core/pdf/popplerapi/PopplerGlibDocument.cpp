@@ -1,22 +1,16 @@
 #include "PopplerGlibDocument.h"
 
 #include <array>     // for array
+#include <fstream>   // for ifstream
 #include <memory>    // for make_shared, unique_ptr
 #include <optional>  // for optional
-
-#ifndef _WIN32
-#include <cerrno>  // for errno
-#include <thread>  // for thread
-
-#include <fcntl.h>      // for open
-#include <glib-unix.h>  // for g_unix_open_pipe
-#include <unistd.h>     // for read, write, close
-#endif
+#include <string_view>  // for string_view
+#include <system_error>  // for error_code
 
 #include <poppler-document.h>  // for poppler_document_get_n_...
-#include <poppler-features.h>  // for POPPLER_CHECK_VERSION
 
 #include "util/PathUtil.h"  // for toUri
+#include "util/i18n.h"      // for _
 
 #include "PopplerGlibPage.h"                  // for PopplerGlibPage
 #include "PopplerGlibPageBookmarkIterator.h"  // for PopplerGlibPageBookmark...
@@ -28,7 +22,7 @@ using std::string;
 
 PopplerGlibDocument::PopplerGlibDocument(): mutex(std::make_shared<std::mutex>()) {}
 
-PopplerGlibDocument::PopplerGlibDocument(const PopplerGlibDocument& doc): document(doc.document), mutex(doc.mutex) {
+PopplerGlibDocument::PopplerGlibDocument(const PopplerGlibDocument& doc): document(doc.document), mutex(doc.mutex), contentSize(doc.contentSize) {
     if (document) {
         g_object_ref(document);
     }
@@ -53,59 +47,13 @@ void PopplerGlibDocument::assign(XojPdfDocumentInterface* doc) {
     }
 
     mutex = popplerdoc->mutex;
+    contentSize = popplerdoc->contentSize;
 }
 
 auto PopplerGlibDocument::equals(XojPdfDocumentInterface* doc) const -> bool {
     return document == (dynamic_cast<PopplerGlibDocument*>(doc))->document;
 }
 
-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__) && POPPLER_CHECK_VERSION(21, 12, 0)
-/// Writes all that comes through a pipe into a file. Returns 0 or the error number.
-static int drain(int from, const fs::path& file) {
-    const int to = open(file.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
-    int error = to < 0 ? errno : 0;
-    std::array<char, 65536> buffer{};
-    ssize_t length = 0;
-    // After an error, the rest is read as well. The other side would wait otherwise.
-    while ((length = read(from, buffer.data(), buffer.size())) > 0 || (length < 0 && errno == EINTR)) {
-        for (ssize_t done = 0; error == 0 && done < length;) {
-            const ssize_t n = write(to, buffer.data() + done, static_cast<size_t>(length - done));
-            if (n >= 0) {
-                done += n;
-            } else if (errno != EINTR) {
-                error = errno;
-            }
-        }
-    }
-    if (length < 0 && error == 0) {
-        error = errno;
-    }
-    if (to >= 0 && close(to) != 0 && error == 0) {
-        error = errno;
-    }
-    return error;
-}
-
-auto PopplerGlibDocument::save(fs::path const& file, GError** error) const -> bool {
-    if (document == nullptr) {
-        return false;
-    }
-    // Poppler does not notice if the disk is full. So it writes into a pipe, and the file is written here.
-    int ends[2];
-    if (!g_unix_open_pipe(ends, FD_CLOEXEC, error)) {
-        return false;
-    }
-    int failed = 0;
-    std::thread writer([&]() { failed = drain(ends[0], file); });
-    const bool saved = poppler_document_save_to_fd(document, ends[1], false, error);  // closes this end
-    writer.join();
-    close(ends[0]);
-    if (saved && failed != 0) {
-        g_set_error_literal(error, G_FILE_ERROR, g_file_error_from_errno(failed), g_strerror(failed));
-    }
-    return saved && failed == 0;
-}
-#else
 auto PopplerGlibDocument::save(fs::path const& file, GError** error) const -> bool {
     if (document == nullptr) {
         return false;
@@ -115,9 +63,23 @@ auto PopplerGlibDocument::save(fs::path const& file, GError** error) const -> bo
     if (!uri) {
         return false;
     }
-    return poppler_document_save(document, uri->c_str(), error);
+    if (!poppler_document_save(document, uri->c_str(), error)) {
+        return false;
+    }
+    // Poppler does not notice if the disk is full. It copies the PDF, so the size tells.
+    std::error_code failed;
+    if (const auto written = fs::file_size(file, failed); failed || written < contentSize) {
+        g_set_error_literal(error, G_FILE_ERROR, G_FILE_ERROR_NOSPC, _("The file is incomplete. Is the disk full?"));
+        return false;
+    }
+    return true;
 }
-#endif
+
+/// Size without anything in front of the PDF, which Poppler leaves out
+static uintmax_t sizeOfPdf(std::string_view start, uintmax_t size) {
+    const auto header = start.substr(0, 1024).find("%PDF-");
+    return header == std::string_view::npos ? 0 : size - header;
+}
 
 auto PopplerGlibDocument::load(fs::path const& file, string password, GError** error) -> bool {
     auto uri = Util::toUri(file);
@@ -129,6 +91,13 @@ auto PopplerGlibDocument::load(fs::path const& file, string password, GError** e
         g_object_unref(document);
     }
 
+    std::array<char, 1024> start{};
+    std::ifstream in(file, std::ios::binary);
+    in.read(start.data(), start.size());
+    std::error_code failed;
+    const auto size = fs::file_size(file, failed);
+    this->contentSize = failed ? 0 : sizeOfPdf({start.data(), static_cast<size_t>(in.gcount())}, size);
+
     this->document = poppler_document_new_from_file(uri->c_str(), password.c_str(), error);
 
     return this->document != nullptr;
@@ -139,6 +108,7 @@ auto PopplerGlibDocument::load(std::unique_ptr<std::string> data, string passwor
         g_object_unref(document);
     }
 
+    this->contentSize = sizeOfPdf(*data, data->size());
     GBytes* bytes = g_bytes_new_with_free_func(
             data->data(), data->size(), [](gpointer d) { delete reinterpret_cast<std::string*>(d); }, data.get());
     data.release();  // the string will be deleted with the bytes object
