@@ -1,0 +1,190 @@
+#include <functional>
+
+#include <config-test.h>
+
+#include "../dialog/GtkTest.h"
+#include "control/Control.h"
+#include "control/ToolHandler.h"
+#include "control/layer/LayerController.h"
+#include "control/tools/TextEditor.h"
+#include "gui/GladeSearchpath.h"
+#include "gui/MainWindow.h"
+#include "gui/PageView.h"
+#include "gui/XournalView.h"
+#include "gui/inputdevices/PositionInputData.h"
+#include "model/Document.h"
+#include "model/DocumentChangeType.h"
+#include "model/Layer.h"
+#include "model/Stroke.h"
+#include "model/Text.h"
+#include "model/XojPage.h"
+#include "undo/UndoRedoHandler.h"
+
+class PageViewTest: public GtkTest {
+protected:
+    virtual void check() = 0;
+
+    void runTest(GtkApplication* app) override {
+        GladeSearchpath paths;
+        paths.addSearchDirectory(GET_UI_FOLDER);
+        paths.addSearchDirectory(GET_GENERATED_RESOURCES);
+        Control ctrl(G_APPLICATION(app), &paths);
+        MainWindow window(&paths, &ctrl, app);
+        ctrl.initWindow(&window, true);
+        ctrl.enableAutosave(false);
+        window.populate(&paths);
+        control = &ctrl;
+        page = std::make_shared<XojPage>(600, 800);
+        layer = page->getSelectedLayer();
+        ctrl.getDocument()->addPage(page);
+        ctrl.fireDocumentChanged(DOCUMENT_CHANGE_COMPLETE);
+        window.show(nullptr);
+        settle();
+        ctrl.getLayerController()->pageSelected(0);
+        view = window.getXournal()->getViewFor(0);
+        ASSERT_NE(view, nullptr);
+        check();
+    }
+
+    static void settle() {
+        for (int i = 0; i < 600; ++i) {
+            g_main_context_iteration(nullptr, false);
+            g_usleep(500);
+        }
+    }
+
+    auto at(double x, double y) const -> PositionInputData {
+        const double zoom = window()->getZoom();
+        PositionInputData pos{};
+        pos.x = x * zoom;
+        pos.y = y * zoom;
+        pos.deviceId = DeviceId(gdk_seat_get_pointer(gdk_display_get_default_seat(gdk_display_get_default())));
+        return pos;
+    }
+    auto window() const -> XournalView* { return control->getWindow()->getXournal(); }
+
+    static auto addDrawing(Layer* to, double x, double y) -> const Element* {
+        auto stroke = std::make_unique<Stroke>();
+        stroke->setWidth(2);
+        stroke->addPoint(Point(x, y));
+        stroke->addPoint(Point(x + 230, y + 60));
+        const auto* res = stroke.get();
+        to->addElement(std::move(stroke));
+        return res;
+    }
+    auto addText(const char* words, double x, double y) const -> Text* {
+        auto text = std::make_unique<Text>();
+        text->setText(words);
+        text->setTransformation(xoj::util::Matrix::TRANSLATION(x, y));
+        auto* res = text.get();
+        layer->addElement(std::move(text));
+        return res;
+    }
+
+    Control* control = nullptr;
+    XojPageView* view = nullptr;
+    PageRef page;
+    Layer* layer = nullptr;
+};
+
+class VerticalSpace: public PageViewTest {
+    void check() override {
+        // Lifted elements lie between others in the layer
+        addDrawing(layer, 100, 300);
+        addDrawing(layer, 100, 20);
+        const auto* moved = addText("words", 100, 400);
+        addDrawing(layer, 100, 40);
+        const auto order = layer->getElementsView().clone();
+        const double y = moved->getOrigin().y;
+        auto* undo = control->getUndoRedoHandler();
+
+        control->selectTool(TOOL_VERTICAL_SPACE);
+        const auto start = at(200, 200);
+        view->onButtonPressEvent(start);
+        view->onMotionNotifyEvent(at(200, 260));
+        EXPECT_EQ(layer->getElementsView().size(), 2);
+        view->onSequenceCancelEvent(start.deviceId);
+        view->onButtonReleaseEvent(at(200, 260));
+        EXPECT_EQ(layer->getElementsView().clone(), order);
+        EXPECT_EQ(moved->getOrigin().y, y);
+        EXPECT_FALSE(undo->canUndo());
+
+        // What comes before saving, closing and undoing, while the pen is still down
+        view->onButtonPressEvent(start);
+        view->onMotionNotifyEvent(at(200, 260));
+        control->clearSelectionEndText();
+        EXPECT_EQ(layer->getElementsView().size(), order.size());
+        EXPECT_GT(moved->getOrigin().y, y + 40);
+        EXPECT_TRUE(undo->canUndo());
+        view->onButtonReleaseEvent(at(200, 260));
+        EXPECT_EQ(layer->getElementsView().size(), order.size());
+    }
+};
+TEST_F(VerticalSpace, NothingGetsLost) {}
+
+class HiddenLayer: public PageViewTest {
+    void check() override {
+        addDrawing(layer, 60, 180);
+        addText("words", 100, 500);
+        page->getLayers().push_back(new Layer());
+        page->setSelectedLayerId(2);
+        settle();
+        control->selectTool(TOOL_TEXT);
+        control->getToolHandler()->getTool(TOOL_TEXT).setTextFlowDrawings(true);
+        view->onButtonPressEvent(at(100, 200));
+        view->onButtonReleaseEvent(at(100, 200));
+        auto* editor = window()->getTextEditor();
+        ASSERT_NE(editor, nullptr);
+        EXPECT_GT(editor->getTextLayout().indexToPos(0).x, 100 * PANGO_SCALE);
+
+        size_t count = 0;
+        XojPdfRectangle match;
+        EXPECT_TRUE(view->searchTextOnPage("words", 1, &count, &match));
+        EXPECT_EQ(count, 1);
+
+        control->getLayerController()->setLayerVisible(1, false);
+        settle();
+        EXPECT_LT(editor->getTextLayout().indexToPos(0).x, 100 * PANGO_SCALE);
+        EXPECT_FALSE(view->searchTextOnPage("words", 1, &count, &match));
+        EXPECT_EQ(count, 0);
+    }
+};
+TEST_F(HiddenLayer, LeavesTheEditorAndTheSearch) {}
+
+class PrintDialog: public PageViewTest {
+    void check() override {
+        auto* text = addText("words that follow the page", 10, 90);
+        text->setFollowPage(true);
+        page->firePageChanged();
+        settle();
+        page->setBackgroundType(PageType(PageTypeFormat::Plain));
+        page->firePageChanged();  // Queues the new layout, which now runs inside the dialog
+        const double before = text->getBoundingBox().x;
+        struct State {
+            Text* text;
+            double shown = 0;
+            bool found = false;
+        } state{text};
+        const guint closer = g_timeout_add(
+                500,
+                +[](gpointer data) -> gboolean {
+                    auto& state = *static_cast<State*>(data);
+                    auto* windows = gtk_window_list_toplevels();
+                    for (auto* l = windows; l; l = l->next) {
+                        if (GTK_IS_DIALOG(l->data) && gtk_widget_get_visible(GTK_WIDGET(l->data))) {
+                            state.found = true;
+                            state.shown = state.text->getBoundingBox().x;
+                            gtk_dialog_response(GTK_DIALOG(l->data), GTK_RESPONSE_CANCEL);
+                        }
+                    }
+                    g_list_free(windows);
+                    return G_SOURCE_CONTINUE;
+                },
+                &state);
+        control->print();
+        g_source_remove(closer);
+        EXPECT_TRUE(state.found);
+        EXPECT_LT(state.shown, before);
+    }
+};
+TEST_F(PrintDialog, LeavesTheDocumentUsable) {}

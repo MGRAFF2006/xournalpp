@@ -364,3 +364,39 @@ TEST(TextLayout, SearchStaysClosedAndKeepsItsHighlight) {
     add("absent", 300);
     EXPECT_TRUE(search.getResults().empty());
 }
+
+TEST(TextLayout, ManyChangesCostOneSearch) {
+    auto page = std::make_shared<XojPage>(300, 600);
+    std::string content;
+    while (content.size() < 2000) {
+        content += "ordinary words ";
+    }
+    auto text = std::make_unique<Text>();
+    text->setText(content);
+    text->setTransformation(Matrix::TRANSLATION(72, 92));
+    text->setFollowPage(true);
+    const auto* element = text.get();
+    page->getSelectedLayer()->addElement(std::move(text));
+    page->refreshTextLayout();
+    SearchControl search(page, {});
+    size_t count = 0;
+    XojPdfRectangle result;
+    ASSERT_TRUE(search.search("words", 3, &count, &result));
+    auto time = [&](int changes) {
+        const auto start = std::chrono::steady_clock::now();
+        for (int i = 0; i < changes; ++i) {
+            page->fireElementChanged(element);
+        }
+        EXPECT_EQ(search.getResults().size(), count);
+        return std::chrono::steady_clock::now() - start;
+    };
+    const auto once = time(1);
+    EXPECT_LT(time(200), 50 * once);
+    ASSERT_NE(search.getHighlightRect(), nullptr);
+    EXPECT_EQ(search.getHighlightRect()->x1, result.x1);
+
+    page->getLayers().front()->setVisible(false);
+    page->firePageChanged();
+    EXPECT_TRUE(search.getResults().empty());
+    EXPECT_EQ(search.getHighlightRect(), nullptr);
+}

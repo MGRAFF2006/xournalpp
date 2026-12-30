@@ -39,19 +39,23 @@ public:
     void elementChanged(const Element*) override { pageChanged(); }
     void elementsChanged(const std::vector<const Element*>&, const Range&) override { pageChanged(); }
 
-    const std::vector<XojPdfRectangle>& getResults() const { return results; }
+    const std::vector<XojPdfRectangle>& getResults();
 
-    const XojPdfRectangle* getHighlightRect() const { return highlightRect; }
+    const XojPdfRectangle* getHighlightRect();
 
     const std::shared_ptr<xoj::util::DispatchPool<xoj::view::SearchResultView>>& getViewPool() const {
         return viewPool;
     }
 
 private:
+    /// Searches again if the page changed since
+    void refresh();
+
     PageRef page;
     XojPdfPageSPtr pdf;
     std::string currentText;
     XojPdfRectangle* highlightRect = nullptr;
+    bool outdated = false;  ///< The page changed. Many changes in a row cost one search, when the results are needed.
 
     std::vector<XojPdfRectangle> results;
     /// Matches in the PDF behind the page. They stay the same when something is written on the page.

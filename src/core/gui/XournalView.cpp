@@ -490,7 +490,7 @@ void XournalView::endVerticalSpaceAllPages() const {
 
 void XournalView::layerChanged(size_t page) {
     if (page != npos && page < this->viewPages.size()) {
-        this->viewPages[page]->rerenderPage();
+        this->viewPages[page]->getPage()->firePageChanged();
     }
 }
 
@@ -579,13 +579,14 @@ void XournalView::zoomChanged() {
 void XournalView::pageSizeChanged(size_t page) {
     layoutPages();
     if (page != npos && page < this->viewPages.size()) {
+        this->viewPages[page]->getPage()->firePageChanged();
         this->viewPages[page]->rerenderPage(/* sizeChanged */ true);
     }
 }
 
 void XournalView::pageChanged(size_t page) {
     if (page != npos && page < this->viewPages.size()) {
-        this->viewPages[page]->rerenderPage();
+        this->viewPages[page]->getPage()->firePageChanged();
     }
 }
 
