@@ -9,7 +9,7 @@ license=('GPL-2.0-or-later')
 arch=('x86_64')
 depends=('gtk3' 'poppler-glib' 'libxml2' 'portaudio' 'libsndfile' 'lua' 'libzip' 'gtksourceview4' 'qpdf' 'librsvg')
 optdepends=('texlive-latexextra: LaTeX formulas')
-makedepends=('git' 'cmake' 'ninja' 'help2man')
+makedepends=('git' 'cmake' 'ninja')
 options=('!debug')
 
 pkgver() {
@@ -22,6 +22,7 @@ build() {
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX=/opt/xournalpp-plus \
         -DENABLE_CPPTRACE=OFF \
+        -DENABLE_MAN=OFF \
         -DAPP_ID=io.github.mgraff2006.XournalppPlus \
         -DAPP_FOLDER=xournalpp-plus \
         -DAPP_TITLE='Xournal++ Plus'
