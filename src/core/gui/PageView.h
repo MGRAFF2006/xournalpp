@@ -109,6 +109,7 @@ public:
 
     /// Applies the vertical space that is being inserted, if any
     void endVerticalSpace();
+    bool hasVerticalSpace() const { return verticalSpace != nullptr; }
 
     void endLink();
 

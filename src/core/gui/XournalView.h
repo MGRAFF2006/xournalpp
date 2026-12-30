@@ -92,6 +92,8 @@ public:
     void endSplineAllPages() const;
 
     void endVerticalSpaceAllPages() const;
+    /// Whether a selection or the vertical space tool holds elements, which are in no layer meanwhile
+    bool holdsElements() const;
 
     int getDisplayWidth() const;
     int getDisplayHeight() const;

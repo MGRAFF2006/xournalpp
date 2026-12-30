@@ -482,6 +482,11 @@ void XournalView::endSplineAllPages() const {
     }
 }
 
+bool XournalView::holdsElements() const {
+    return getSelection() ||
+           std::any_of(viewPages.begin(), viewPages.end(), [](const auto& v) { return v->hasVerticalSpace(); });
+}
+
 void XournalView::endVerticalSpaceAllPages() const {
     for (auto& v: this->viewPages) {
         v->endVerticalSpace();
