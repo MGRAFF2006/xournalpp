@@ -102,6 +102,7 @@ public:
 
 private:
     bool sameAsOriginal() const;
+    void adaptTo(cairo_t* cr) const;
 
     PageRef page;
     std::unique_ptr<Text> text;  ///< A copy of original, if there is one
@@ -120,6 +121,14 @@ private:
     mutable std::unique_ptr<TextLayout> layout;  ///< Null if out of date
     mutable unsigned int contextSerial = 0;      ///< Changes to the Pango context make the rows of layout invalid
     mutable double wrapWidth = Text::NO_WRAP;
+
+    /// What the Pango context was adapted to last
+    struct Target {
+        cairo_matrix_t matrix{};
+        std::unique_ptr<cairo_font_options_t, decltype(&cairo_font_options_destroy)> options{
+                nullptr, cairo_font_options_destroy};
+    };
+    mutable Target target;
 
     int line = 0;
     int lineX = 0;  ///< In Pango units

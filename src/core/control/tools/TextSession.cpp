@@ -185,13 +185,26 @@ std::optional<int> TextSession::moveLines(int count) {
     return behind(content, index, trailing);
 }
 
+void TextSession::adaptTo(cairo_t* cr) const {
+    Target now;
+    cairo_get_matrix(cr, &now.matrix);
+    now.options.reset(cairo_font_options_create());
+    cairo_surface_get_font_options(cairo_get_target(cr), now.options.get());
+    if (target.options && cairo_font_options_equal(target.options.get(), now.options.get()) &&
+        target.matrix.xx == now.matrix.xx && target.matrix.xy == now.matrix.xy && target.matrix.yx == now.matrix.yx &&
+        target.matrix.yy == now.matrix.yy) {
+        return;  // All rows would have to be laid out again
+    }
+    target = std::move(now);
+    pango_cairo_update_layout(cr, pangoLayout.get());
+    pango_context_set_matrix(pango_layout_get_context(pangoLayout.get()), nullptr);
+}
+
 void TextSession::draw(cairo_t* cr) const {
     xoj::util::CairoSaveGuard guard(cr);
     Util::cairo_set_source_rgbi(cr, text->getColor());
     text->getTransformation().transformCairo(cr);
-    // Before the rows are laid out, as this makes them invalid
-    pango_cairo_update_layout(cr, pangoLayout.get());
-    pango_context_set_matrix(pango_layout_get_context(pangoLayout.get()), nullptr);
+    adaptTo(cr);
     getLayout().draw(cr);
 }
 
