@@ -17,13 +17,17 @@ public:
 
 private:
     struct Line {
-        xoj::util::GObjectSPtr<PangoLayout> layout;
+        xoj::util::GObjectSPtr<PangoLayout> layout;  ///< Holds some rows of the text, starting at layoutStart
+        PangoLayoutLine* line;                       ///< This row, owned by layout
+        int layoutStart;                             ///< Where layout's text begins in the whole text, in bytes
         int start;
-        int end;
         double x;
         double y;
         double baseline;
     };
+    /// Position in lines of the row that contains this byte
+    size_t lineOf(int index) const;
+
     xoj::util::GObjectSPtr<PangoLayout> source;
     std::vector<Line> lines;
     double width;

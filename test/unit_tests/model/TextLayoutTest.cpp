@@ -246,8 +246,16 @@ TEST(TextLayout, BreaksRowsWherePangoDoes) {
             for (int i = 0; auto* line = pango_layout_get_line_readonly(source.get(), i); ++i) {
                 expected.push_back(line->start_index);
             }
-            EXPECT_EQ(rowStarts(TextLayout(source.get(), width, 24, {}), content), expected)
-                    << content.substr(0, 20) << " at width " << width;
+            const TextLayout layout(source.get(), width, 24, {});
+            EXPECT_EQ(rowStarts(layout, content), expected) << content.substr(0, 20) << " at width " << width;
+            for (size_t row = 0; row < expected.size(); ++row) {
+                const int middle =
+                        expected[row] + pango_layout_get_line_readonly(source.get(), static_cast<int>(row))->length / 2;
+                PangoRectangle pos;
+                pango_layout_index_to_pos(source.get(), middle, &pos);
+                EXPECT_NEAR(layout.indexToPos(middle).x, pos.x, 0.1 * PANGO_SCALE);
+                EXPECT_EQ(layout.indexToPos(middle).y, static_cast<int>(row) * 24 * PANGO_SCALE);
+            }
         }
     }
 }
