@@ -92,6 +92,7 @@ void Document::clearDocument(bool destroy) {
     freeTreeContentModel();
 
     this->filepath = fs::path{};
+    this->attachedCopy.reset();
     this->pdfFilepath = fs::path{};
 }
 
@@ -331,6 +332,7 @@ void Document::updateIndexPageNumbers() {
 void Document::setPdfAttributes(const fs::path& filename, bool attachToDocument) {
     this->pdfFilepath = filename;
     this->attachPdf = attachToDocument;
+    this->attachedCopy.reset();
 }
 
 auto Document::readPdf(const fs::path& filename, bool initPages, bool attachToDocument,
@@ -362,6 +364,7 @@ auto Document::readPdf(const fs::path& filename, bool initPages, bool attachToDo
 
     this->pdfFilepath = filename;
     this->attachPdf = attachToDocument;
+    this->attachedCopy.reset();
     lastError = "";
 
     if (initPages) {
@@ -470,6 +473,7 @@ auto Document::operator=(const Document& doc) -> Document& {
     this->filepath = doc.filepath;
     this->pages = doc.pages;
     this->attachPdf = doc.attachPdf;
+    this->attachedCopy = doc.attachedCopy;
     this->pathStorageMode = doc.pathStorageMode;
 
     indexPdfPages();

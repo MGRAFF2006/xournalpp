@@ -35,8 +35,9 @@ class Stroke;
 
 class SaveHandler {
 public:
-    SaveHandler();
-    virtual ~SaveHandler() = default;
+    /// forRecovery: the saved file only matters after a crash, so it may refer to files elsewhere
+    explicit SaveHandler(bool forRecovery = false);
+    virtual ~SaveHandler();
 
 public:
     /// Whether released versions (<= 1.3) show the prepared document with mistakes, and warn about it
@@ -71,7 +72,10 @@ protected:
      */
     virtual void visitStrokeExtended(XmlPointNode* stroke, const Stroke* s);
 
-    void attachPdf(const Document& doc, const fs::path& filepath);
+    void addError(std::string message);
+    void stagePdf(const Document& doc, const fs::path& filepath);
+    /// Puts the PDF in its place, or removes it after an error
+    void publishPdf();
     virtual void writeHeader();
     /// Called once all pages are visited
     virtual void writeFileVersion();
@@ -94,5 +98,7 @@ protected:
     };
     std::vector<ImageInfo> backgroundImages{};
     std::vector<fs::path> attachments;
-    std::optional<fs::path> ownPdf;  ///< The attached PDF, if the document itself is saved
+    bool forRecovery;
+    fs::path pdfFilepath;  ///< Where a new attached PDF belongs
+    std::optional<fs::path> stagedPdf;  ///< and where it waits until the note itself is written
 };

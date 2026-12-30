@@ -129,6 +129,14 @@ auto SaveJob::save() -> bool {
     doc->unlock_shared();
     this->forNewerVersions = h.isForNewerVersions();
 
+    if (!h.getErrorMessage().empty()) {
+        this->lastError = FS(_F("Save file error: {1}") % h.getErrorMessage());
+        if (!control->getWindow()) {
+            g_error("%s", this->lastError.c_str());
+        }
+        return false;  // Nothing was replaced yet
+    }
+
     auto const createBackup = doc->shouldCreateBackupOnSave();
 
     if (createBackup) {

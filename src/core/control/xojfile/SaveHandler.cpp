@@ -46,9 +46,16 @@
 static constexpr auto& TAG_NAMES = xoj::xml_tags::NAMES;
 using TagType = xoj::xml_tags::Type;
 
-SaveHandler::SaveHandler() {
+SaveHandler::SaveHandler(bool forRecovery): forRecovery(forRecovery) {
     this->firstPdfPageVisited = false;
     this->attachBgId = 1;
+}
+
+SaveHandler::~SaveHandler() {
+    if (this->stagedPdf) {
+        std::error_code ignored;
+        fs::remove(*this->stagedPdf, ignored);
+    }
 }
 
 void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
@@ -60,7 +67,7 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
     this->firstPdfPageVisited = false;
     this->attachBgId = 1;
     this->attachments.clear();
-    this->ownPdf.reset();
+    this->pdfFilepath.clear();
 
     root.reset(new XmlNode(TAG_NAMES[TagType::XOURNAL]));
 
@@ -326,33 +333,54 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l, const XojPage& p) {
     }
 }
 
-void SaveHandler::attachPdf(const Document& doc, const fs::path& filepath) {
-    attachments.push_back(filepath);
-    std::error_code ignored;
-    if (doc.getPdfPageCount() == 0 || fs::equivalent(doc.getPdfFilepath(), filepath, ignored)) {
-        return;  // The PDF is missing, or it is this file
-    }
-    // There can be a file with another PDF. The document may still read from its own, so never write into one.
-    auto written = filepath;
-    written += "~";
-    GError* error = nullptr;
-    std::string reason;
-    if (!doc.getPdfDocument().save(written, &error)) {
-        reason = error ? error->message : "";
-    } else {
-        std::error_code failed;
-        fs::rename(written, filepath, failed);
-        if (!failed) {
-            return;
-        }
-        reason = failed.message();
-    }
-    g_clear_error(&error);
-    fs::remove(written, ignored);
+void SaveHandler::addError(std::string message) {
     if (!this->errorMessage.empty()) {
         this->errorMessage += "\n";
     }
-    this->errorMessage += FS(_F("Could not write background \"{1}\", {2}") % filepath.u8string() % reason);
+    this->errorMessage += std::move(message);
+}
+
+void SaveHandler::stagePdf(const Document& doc, const fs::path& filepath) {
+    this->attachments.push_back(filepath);
+    std::error_code ignored;
+    if (doc.getPdfPageCount() == 0 || fs::equivalent(doc.getPdfFilepath(), filepath, ignored) ||
+        (doc.getAttachedCopy() == filepath && fs::exists(filepath, ignored))) {
+        return;  // The PDF is missing, or it is there already
+    }
+    // A file with another PDF can be there. It belongs to the note that is replaced, so it stays until that is.
+    this->stagedPdf = filepath;
+    *this->stagedPdf += "~";
+    this->pdfFilepath = filepath;
+
+    GError* error = nullptr;
+    bool complete = doc.getPdfDocument().save(*this->stagedPdf, &error);
+    if (complete) {
+        // Poppler does not notice a full disk
+        XojPdfDocument written;
+        complete = written.load(*this->stagedPdf, "", &error) && written.getPageCount() == doc.getPdfPageCount();
+    }
+    if (!complete) {
+        addError(FS(_F("Could not write background \"{1}\", {2}") % filepath.u8string() %
+                    (error ? error->message : _("The file is incomplete."))));
+    }
+    g_clear_error(&error);
+}
+
+void SaveHandler::publishPdf() {
+    if (!this->stagedPdf) {
+        return;
+    }
+    std::error_code failed;
+    if (this->errorMessage.empty()) {
+        fs::rename(*this->stagedPdf, this->pdfFilepath, failed);
+        if (!failed) {
+            this->stagedPdf.reset();
+            return;
+        }
+        addError(FS(_F("Could not write background \"{1}\", {2}") % this->pdfFilepath.u8string() % failed.message()));
+    }
+    fs::remove(*this->stagedPdf, failed);
+    this->stagedPdf.reset();
 }
 
 void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, int id, const fs::path& target) {
@@ -379,21 +407,15 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
         if (!firstPdfPageVisited) {
             firstPdfPageVisited = true;
 
-            // An autosave or emergency save does not need a copy of a PDF that is on disk
+            // For recovery, no copy is needed of a PDF that is on disk, nor can a missing one be attached
             const auto& pdf = doc->getPdfFilepath();
-            const bool isOwnFile = target == doc->getFilepath();
             std::error_code ignored;
-            if (doc->isAttachPdf() && (isOwnFile || !pdf.is_absolute() || !fs::is_regular_file(pdf, ignored))) {
+            const bool refer = forRecovery && (doc->getPdfPageCount() == 0 ||
+                                               (pdf.is_absolute() && fs::is_regular_file(pdf, ignored)));
+            if (doc->isAttachPdf() && !refer) {
                 background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ATTACH]);
                 background->setAttrib(xoj::xml_attrs::FILENAME_STR, "bg.pdf");
-                // Beside the file that refers to it, which is not the document's own for an autosave
-                auto filepath = target;
-                Util::clearExtensions(filepath);
-                filepath += ".xopp.bg.pdf";
-                attachPdf(*doc, filepath);
-                if (isOwnFile) {
-                    ownPdf = filepath;
-                }
+                stagePdf(*doc, fs::path(target) += ".bg.pdf");
             } else {
                 // "absolute" just means path. For backward compatibility, it is hard to change the word
                 background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ABSOLUTE]);
@@ -466,10 +488,15 @@ void SaveHandler::writeBackgroundName(XmlNode* background, ConstPageRef p) {
 }
 
 void SaveHandler::saveTo(const fs::path& filepath, ProgressListener* listener) {
+    if (!this->errorMessage.empty() && !this->forRecovery) {
+        publishPdf();
+        return;  // Without its PDF, the note must not replace the one before
+    }
     GzOutputStream out(filepath);
 
     if (!out.getLastError().empty()) {
-        this->errorMessage = out.getLastError();
+        addError(out.getLastError());
+        publishPdf();
         return;
     }
 
@@ -480,6 +507,7 @@ void SaveHandler::saveTo(const fs::path& filepath, ProgressListener* listener) {
     if (this->errorMessage.empty()) {
         this->errorMessage = out.getLastError();
     }
+    publishPdf();
 }
 
 void SaveHandler::saveTo(OutputStream* out, const fs::path& filepath, ProgressListener* listener) {
@@ -505,8 +533,8 @@ void SaveHandler::saveTo(OutputStream* out, const fs::path& filepath, ProgressLi
 }
 
 void SaveHandler::updateDocumentInfo(Document* doc) {
-    if (ownPdf && doc->getPdfPageCount() > 0 && errorMessage.empty()) {
-        doc->setPdfAttributes(*ownPdf, true);  // Up to date from now on
+    if (!forRecovery && !pdfFilepath.empty() && errorMessage.empty()) {
+        doc->setAttachedCopy(pdfFilepath);
     }
     for (auto& info: backgroundImages) {
         if (info.newPath) {

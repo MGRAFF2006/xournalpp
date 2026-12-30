@@ -32,7 +32,7 @@ void emergencySave() {
 
     auto const& filepath = Util::getConfigFile("emergencysave.xopp");
 
-    SaveHandler handler;
+    SaveHandler handler(/*forRecovery=*/true);
     handler.prepareSave(document, filepath);
     handler.saveTo(filepath);
 

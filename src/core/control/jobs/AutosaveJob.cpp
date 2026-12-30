@@ -91,7 +91,7 @@ void AutosaveJob::afterRun() {
 }
 
 void AutosaveJob::run() {
-    SaveHandler handler;
+    SaveHandler handler(/*forRecovery=*/true);
 
     Document* doc = control->getDocument();
 

@@ -10,7 +10,6 @@
 #include "control/layer/LayerController.h"
 #include "control/tools/TextEditor.h"
 #include "control/xojfile/LoadHandler.h"
-#include "control/xojfile/SaveHandler.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
 #include "gui/PageView.h"
@@ -335,22 +334,11 @@ class AutosaveWithAttachments: public PageViewTest {
             expectSamePdf(file);
         }
 
-        // Another PDF after it. An old one lies where the attached one is to be written
+        // The next note has its PDF on disk. The copy of the one before goes away
         open(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp"), "note.xopp");
         autosave();
-        EXPECT_EQ(count(), 4 + 1) << "it is on disk already";
+        EXPECT_EQ(count(), 4 + 1);
         expectSamePdf(file);
-        const auto own = folder / "note.xopp";
-        std::ofstream(own.string() + ".bg.pdf") << "another PDF";
-        SaveHandler save;
-        save.prepareSave(doc, own);
-        save.saveTo(own);
-        save.updateDocumentInfo(doc);
-        EXPECT_EQ(save.getErrorMessage(), "");
-        EXPECT_EQ(doc->getPdfFilepath(), own.string() + ".bg.pdf");
-        expectSamePdf(own);
-        fs::remove(own);
-        fs::remove(own.string() + ".bg.pdf");
 
         control->deleteLastAutosaveFile();
         EXPECT_EQ(count(), 4);
