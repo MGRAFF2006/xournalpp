@@ -362,6 +362,7 @@ int core_render(int page, double pixelsPerUnit, int x, int y, int width, int hei
         view.setThreadCount(threads);
         view.drawPage(p, cr, false);
         if (session->text && session->textPage == page) {
+            cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);  // as TextView, so that nothing changes at the end
             session->text->draw(cr);
         }
     });
