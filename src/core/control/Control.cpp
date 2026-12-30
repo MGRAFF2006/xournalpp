@@ -344,11 +344,10 @@ auto Control::autosaveCallback(Control* control) -> bool {
         // do nothing, nothing changed
         return true;
     }
-    if (control->win && control->win->getXournal()->holdsElements()) {
+    if (control->win->getXournal()->holdsElements()) {
         // They would be missing in the file. The one before has them, so keep it until next time.
         return true;
     }
-
     auto* job = new AutosaveJob(control);
     control->scheduler->addJob(job, JOB_PRIORITY_NONE);
     job->unref();
@@ -2013,6 +2012,7 @@ void Control::askToAnnotatePdf() {
 }
 
 void Control::print() {
+    clearSelectionEndText();  // or what they hold would not be printed
     // Must not lock the document: the dialog runs the main loop, where others lock it
     PrintHandler::print(this->doc, getCurrentPageNo(), this->getGtkWindow());
 }
