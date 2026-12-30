@@ -507,6 +507,7 @@ void Control::clearSelectionEndText() {
     clearSelection();
     if (win) {
         win->getXournal()->endTextAllPages();
+        win->getXournal()->endVerticalSpaceAllPages();
     }
 }
 

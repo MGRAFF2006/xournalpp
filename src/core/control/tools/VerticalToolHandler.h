@@ -17,6 +17,7 @@
 #include <cairo.h>  // for cairo_surface_t, cairo_t
 
 #include "model/ElementContainer.h"  // for ElementContainer
+#include "model/ElementInsertionPosition.h"
 #include "model/OverlayBase.h"
 #include "model/PageRef.h"  // for PageRef
 #include "util/Range.h"
@@ -53,6 +54,7 @@ public:
      * button (e.g., Ctrl) held down when a vertical selection is started.
      */
     VerticalToolHandler(const PageRef& page, Control* control, double y, bool initiallyReverse);
+    /// Puts the elements back where they were, unless finalize() was called
     ~VerticalToolHandler() override;
     VerticalToolHandler(VerticalToolHandler&) = delete;
     VerticalToolHandler& operator=(VerticalToolHandler&) = delete;
@@ -101,6 +103,9 @@ private:
      */
     void adoptElements(Side side);
 
+    /// Puts the adopted elements back to their place in the layer. The caller holds the document lock.
+    void returnElements();
+
     /**
      * @brief Get the bounding range of the collection of elements we have adopted
      * @return The returned range may be empty if no elements have been adopted
@@ -110,7 +115,7 @@ private:
 
     PageRef page;
     Layer* layer;
-    std::vector<ElementPtr> elements;
+    InsertionOrder elements;  ///< In the order they were removed in, with their place at that moment
     Control* control;
     /**
      * @brief Stores the smallest box containing all the adopted elements.
