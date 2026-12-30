@@ -154,6 +154,52 @@ TEST_F(TextSessionTest, SelectionDoesNotMoveAnything) {
     g_slist_free_full(list, [](gpointer a) { pango_attribute_destroy(static_cast<PangoAttribute*>(a)); });
 }
 
+TEST_F(TextSessionTest, CursorMovesAfterDrawing) {
+    // Drawing changes the Pango context, which makes rows that were laid out before invalid
+    auto text = std::make_unique<Text>();
+    text->setFont(XojFont("Sans", 12));
+    text->setTransformation(xoj::util::Matrix::TRANSLATION(10, 25));
+    text->setFollowPage(true);
+    TextSession session(page, std::move(text), Colors::gray);
+    std::string content;
+    for (int i = 0; i < 40; ++i) {
+        content += "lecture ";
+    }
+    session.setContent(content);
+    cairo_surface_t* surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 800, 1100);
+    cairo_t* cr = cairo_create(surface);
+    double x = -1;
+    for (const double zoom: {1.0, 1.25, 1.0}) {
+        cairo_identity_matrix(cr);
+        cairo_scale(cr, zoom, zoom);
+        session.draw(cr);
+        for (int place = 0; place < 20; ++place) {
+            session.setCursor(place, place);
+            session.rememberLine();
+            const auto box = session.getCursorBox(false);
+            EXPECT_TRUE(place == 0 || box.minX > x);
+            x = box.minX;
+        }
+        EXPECT_TRUE(session.moveLines(1).has_value());
+        session.draw(cr);
+    }
+    cairo_destroy(cr);
+    cairo_surface_destroy(surface);
+}
+
+TEST_F(TextSessionTest, ScaledTextAroundDrawingsStaysOnThePage) {
+    auto text = std::make_unique<Text>();
+    std::string content;
+    for (int i = 0; i < 40; ++i) {
+        content += "lecture ";
+    }
+    text->setText(content);
+    text->setFlowAroundDrawings(true);
+    text->setTransformation({2, 0, 0, 2, {50, 80}});
+    text->updateLayoutContext(*page);
+    EXPECT_LE(text->getBoundingBox().x + text->getBoundingBox().width, page->getWidth());
+}
+
 TEST_F(TextSessionTest, FollowsDrawingsWhileEditing) {
     auto text = std::make_unique<Text>();
     text->setTransformation(xoj::util::Matrix::TRANSLATION(50, 70));

@@ -91,10 +91,12 @@ void TextSession::keepWrapWidth() { text->setWrap(wrapWidth); }
 void TextSession::resetWrapWidth() { tryWrapWidth(text->getVisibleWrap()); }
 
 const TextLayout& TextSession::getLayout() const {
-    if (layout) {
+    auto* pl = pangoLayout.get();
+    const auto serial = pango_context_get_serial(pango_layout_get_context(pl));
+    if (layout && serial == contextSerial) {
         return *layout;
     }
-    auto* pl = pangoLayout.get();
+    contextSerial = serial;
     pango_layout_set_width(pl, wrapWidth == Text::NO_WRAP ? -1 : round_cast<int>(wrapWidth * PANGO_SCALE));
     pango_layout_set_wrap(
             pl, text->getFollowPage() || text->getFlowAroundDrawings() ? PANGO_WRAP_WORD_CHAR : PANGO_WRAP_WORD);
@@ -187,11 +189,10 @@ void TextSession::draw(cairo_t* cr) const {
     xoj::util::CairoSaveGuard guard(cr);
     Util::cairo_set_source_rgbi(cr, text->getColor());
     text->getTransformation().transformCairo(cr);
-    PangoLayout* pl = getPangoLayout();
-    // The cairo context may have changed
-    pango_cairo_update_layout(cr, pl);
-    pango_context_set_matrix(pango_layout_get_context(pl), nullptr);
-    layout->draw(cr);
+    // Before the rows are laid out, as this makes them invalid
+    pango_cairo_update_layout(cr, pangoLayout.get());
+    pango_context_set_matrix(pango_layout_get_context(pangoLayout.get()), nullptr);
+    getLayout().draw(cr);
 }
 
 void TextSession::updateContent() { text->setText(content); }
@@ -207,7 +208,7 @@ bool TextSession::sameAsOriginal() const {
 UndoActionPtr TextSession::finish(Document& doc) {
     updateContent();
     Layer* layer = page->getSelectedLayer();
-    ElementPtr old;
+    bool replace = false;
     // It is gone if its layer was removed meanwhile
     if (original && layer->indexOf(original) != Element::InvalidIndex) {
         if (sameAsOriginal()) {
@@ -215,24 +216,30 @@ UndoActionPtr TextSession::finish(Document& doc) {
             page->fireElementChanged(original);
             return nullptr;
         }
-        doc.lock();
-        auto [element, position] = layer->removeElement(original);
-        doc.unlock();
-        original->setInEditing(false);
         if (content.empty()) {
+            doc.lock();
+            auto [element, position] = layer->removeElement(original);
+            original->setInEditing(false);
+            doc.unlock();
             page->fireElementChanged(original);
             auto undo = std::make_unique<DeleteUndoAction>(page, true);
             undo->addElement(layer, std::move(element), position);
             return undo;
         }
-        old = std::move(element);
+        replace = true;
     }
     if (content.empty()) {
         return nullptr;
     }
 
     Text* added = text.get();
+    ElementPtr old;
+    // In one go, so that an autosave finds one of both
     doc.lock();
+    if (replace) {
+        old = layer->removeElement(original).e;
+        original->setInEditing(false);
+    }
     layer->addElement(std::move(text));
     doc.unlock();
     page->fireElementChanged(added);

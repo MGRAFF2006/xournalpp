@@ -118,6 +118,7 @@ private:
 
     mutable xoj::util::GObjectSPtr<PangoLayout> pangoLayout;
     mutable std::unique_ptr<TextLayout> layout;  ///< Null if out of date
+    mutable unsigned int contextSerial = 0;      ///< Changes to the Pango context make the rows of layout invalid
     mutable double wrapWidth = Text::NO_WRAP;
 
     int line = 0;
