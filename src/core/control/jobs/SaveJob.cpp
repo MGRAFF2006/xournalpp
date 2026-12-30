@@ -53,13 +53,17 @@ void SaveJob::hintAtOldVersions() {
     if (!forNewerVersions || shown) {
         return;
     }
-    hints.setBool("newerFileVersion", true);
-    control->getSettings()->customSettingsChanged();
-    XojMsgBox::showMessageToUser(control->getGtkWindow(), _("Your notes are saved."),
-                                 _("They contain something that Xournal++ 1.3.8 and older do not know, such as text that "
-                                   "breaks its lines by itself. These versions show a warning, and long lines run off "
-                                   "the page there. Export a PDF for them.\n\nThis hint appears only once."),
-                                 GTK_MESSAGE_INFO);
+    // When the program is closing, nobody can read it. It counts only once it was answered.
+    XojMsgBox::askQuestion(control->getGtkWindow(), _("Your notes are saved."),
+                           _("They contain something that Xournal++ 1.3.8 and older do not know, such as text that "
+                             "breaks its lines by itself. These versions show a warning, and long lines run off "
+                             "the page there. Export a PDF for them.\n\nThis hint appears only once."),
+                           {{_("OK"), GTK_RESPONSE_OK}}, [settings = control->getSettings()](int response) {
+                               if (response == GTK_RESPONSE_OK) {
+                                   settings->getCustomElement("hints").setBool("newerFileVersion", true);
+                                   settings->customSettingsChanged();
+                               }
+                           });
 }
 
 void SaveJob::updatePreview(Control* control) {
