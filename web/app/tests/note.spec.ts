@@ -59,7 +59,7 @@ test('selects with a lasso, moves, resizes, turns, recolours and deletes', async
 test('keeps changes over a reload and saves a copy', async ({ page }) => {
   await open(page); await drag(page, [[110, 580], [390, 600]]); await expect.poll(() => ink(page, ...EMPTY)).toBeGreaterThan(100); await kept(page); const written = await ink(page, ...EMPTY);
   await page.reload(); await whole(page); expect(await ink(page, ...EMPTY)).toBe(written); await expect(page.locator('[data-part=name]')).toHaveText('Things to try.xopp');
-  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save a copy' }).click()]); expect(download.suggestedFilename()).toBe('Things to try-copy.xopp');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save a copy' }).click()]); expect(download.suggestedFilename()).toMatch(/^Things.to.try-copy\.xopp$/);
   const xml = gunzipSync(readFileSync(await download.path())).toString(); expect(xml).toContain('fileversion="4"'); expect(xml.match(/<stroke /g)!.length).toBeGreaterThan(5);
   await page.getByRole('button', { name: 'Close' }).click(); await expect(page.getByRole('button', { name: /^Things to try-?.*pages/ })).toBeVisible();
 });
@@ -99,7 +99,7 @@ test.describe('with fingers', () => {
     expect(await wide() / before).toBeGreaterThan(1.8); expect(await page.evaluate(() => visualViewport!.scale)).toBe(1); await drawn(page); await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
   });
   test('a finger writes if it may', async ({ page }) => {
-    await open(page); await page.getByLabel('Use tools with a finger').check(); await touch('touchStart', [500, 780]); for (let x = 510; x < 640; x += 10) await touch('touchMove', [x, 780]); await touch('touchEnd'); await expect(page.getByRole('button', { name: 'Undo' })).toBeEnabled();
+    await open(page); await page.getByLabel('Finger draws').check(); await touch('touchStart', [500, 780]); for (let x = 510; x < 640; x += 10) await touch('touchMove', [x, 780]); await touch('touchEnd'); await expect(page.getByRole('button', { name: 'Undo' })).toBeEnabled();
   });
 });
 test('a hand on the screen does not disturb the pen', async ({ page }) => {

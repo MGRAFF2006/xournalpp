@@ -311,6 +311,7 @@ function controls() {
   part('hint').textContent = HINTS[tool] ?? '';
   const palette = COLOURS[drawing]; if (shownColours !== drawing) { shownColours = drawing; part('colours').replaceChildren(...Object.entries(palette).map(([name, value]) => { const button = document.createElement('button'); button.title = name; button.setAttribute('aria-label', name); button.dataset.colour = value; button.style.setProperty('--swatch', value); return button; })); const width = part<HTMLSelectElement>('width'); width.replaceChildren(...Object.entries(WIDTHS[drawing]).map(([value, name]) => new Option(name, value))); }
   if (style) { for (const button of part('colours').children) button.setAttribute('aria-pressed', String((button as HTMLElement).dataset.colour === style.color)); part<HTMLSelectElement>('width').value = String(style.width); part<HTMLInputElement>('colour').value = style.color; }
+  else for (const button of part('colours').children) button.setAttribute('aria-pressed', 'false');
   part('width').parentElement!.hidden = !style;
   part<HTMLSelectElement>('rubber').value = String(choices.eraser.size); part<HTMLSelectElement>('erasing').value = choices.eraser.whole ? 'whole' : 'part'; part<HTMLSelectElement>('way').value = choices.select.box ? 'box' : 'lasso'; part<HTMLInputElement>('finger').checked = choices.finger;
   part('chosen').textContent = chosen ? `${chosen.count} ${chosen.count === 1 ? 'thing' : 'things'}` : '';

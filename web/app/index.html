@@ -7,6 +7,8 @@
 <title>Xournal++</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <script>
+  // Everything is found relative to this folder
+  if (!/(\/|\.html)$/.test(location.pathname)) location.replace(location.pathname + '/');
   // Browsers that are too old for the program itself still say so
   addEventListener('error', function () { if (!document.body.dataset.view) document.body.dataset.view = 'old'; }, true);
   addEventListener('load', function () { setTimeout(function () { if (!document.body.dataset.view) document.body.dataset.view = 'old'; }, 4000); });
@@ -61,7 +63,7 @@
     <span class="group" data-for="select"><label><span class="hidden">Select with a</span><select data-part="way"><option value="lasso">Lasso</option><option value="box">Rectangle</option></select></label></span>
     <span class="group" data-for="selection"><b data-part="chosen"></b><button class="small" data-part="duplicate">Duplicate</button><button class="small" data-part="remove">Delete</button></span>
     <span class="quiet" data-for="hint" data-part="hint"></span>
-    <label class="finger"><input type="checkbox" data-part="finger">Use tools with a finger</label>
+    <label class="finger"><input type="checkbox" data-part="finger">Finger draws</label>
   </div>
   <p class="notice" data-part="missing" hidden>The pages of this note come from <b data-part="missing-name"></b>. <button class="small" data-part="choose-pdf">Choose this PDF</button></p>
   <div class="scroll" data-part="scroll" tabindex="-1"><div class="strip" data-part="strip"></div></div>
