@@ -2009,9 +2009,8 @@ void Control::askToAnnotatePdf() {
 }
 
 void Control::print() {
-    this->doc->lock_shared();
+    // Must not lock the document: the dialog runs the main loop, where others lock it
     PrintHandler::print(this->doc, getCurrentPageNo(), this->getGtkWindow());
-    this->doc->unlock_shared();
 }
 
 void Control::block(const string& name) {

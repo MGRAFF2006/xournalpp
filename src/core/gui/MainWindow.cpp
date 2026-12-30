@@ -168,7 +168,10 @@ void MainWindow::populate(GladeSearchpath* gladeSearchPath) {
 
 GMenuModel* MainWindow::getMenuModel() const { return menubar->getModel(); }
 
-MainWindow::~MainWindow() = default;
+MainWindow::~MainWindow() {
+    // The settings outlive the window
+    g_signal_handlers_disconnect_by_data(gtk_widget_get_settings(this->window), this);
+}
 
 struct ThemeProperties {
     bool dark;

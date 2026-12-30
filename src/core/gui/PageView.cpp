@@ -870,11 +870,14 @@ void XojPageView::scheduleTextReflow() {
 
 auto XojPageView::reflowText(XojPageView* self) -> gboolean {
     self->reflowSource = 0;
-    bool changed = false;
-    {
-        std::lock_guard lock(*self->xournal->getDocument());
-        changed = self->page->refreshTextLayout();
+    std::unique_lock lock(*self->xournal->getDocument(), std::try_to_lock);
+    if (!lock) {
+        // Somebody reads the document, maybe even this thread in an outer main loop. Waiting could take forever.
+        self->reflowSource = g_timeout_add(10, xoj::util::wrap_for_once_v<reflowText>, self);
+        return G_SOURCE_REMOVE;
     }
+    const bool changed = self->page->refreshTextLayout();
+    lock.unlock();
     if (changed) {
         self->page->firePageChanged();
     }
