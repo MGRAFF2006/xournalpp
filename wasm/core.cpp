@@ -850,11 +850,11 @@ int core_save_copy(const char* path) {
     const fs::path target(path);
     // The files of the copy are packed and removed
     const fs::path pdf = session ? session->doc->getPdfFilepath() : fs::path();
-    const bool failed = core_save(path);
+    const bool saved = core_save(path) == 0;
     if (session && session->doc->getPdfPageCount() > 0) {
         session->doc->setPdfAttributes(pdf, true);
     }
-    if (failed) {
+    if (!saved) {
         return 1;
     }
     const std::string prefix = target.filename().string() + ".";
