@@ -35,10 +35,15 @@ XojPage::XojPage(XojPage const& page):
         currentLayer(page.currentLayer),
         bgType(page.bgType),
         pdfBackgroundPage(page.pdfBackgroundPage),
-        backgroundColor(page.backgroundColor) {
+        backgroundColor(page.backgroundColor),
+        backgroundVisible(page.backgroundVisible),
+        backgroundName(page.backgroundName) {
     this->layer.reserve(page.layer.size());
-    std::transform(begin(page.layer), end(page.layer), std::back_inserter(this->layer),
-                   [](auto* layer) { return layer->clone(); });
+    std::transform(begin(page.layer), end(page.layer), std::back_inserter(this->layer), [](auto* layer) {
+        auto* copy = layer->clone();
+        copy->setVisible(layer->isVisible());
+        return copy;
+    });
     refreshTextLayout();
 }
 
@@ -211,4 +216,12 @@ bool XojPage::refreshTextLayout() {
         }
     }
     return changed;
+}
+
+void XojPage::showOnlyLayers(const LayerRangeVector& layers) {
+    for (size_t i = 0; i < layer.size(); ++i) {
+        layer[i]->setVisible(
+                std::any_of(layers.begin(), layers.end(), [i](const auto& r) { return r.first <= i && i <= r.last; }));
+    }
+    refreshTextLayout();
 }

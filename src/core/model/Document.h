@@ -58,6 +58,12 @@ public:
     template <class InputIter>
     void addPages(InputIter first, InputIter last);
     PageRef getPage(size_t page) const;
+    /**
+     * A copy to print or export from. It needs no lock, and its texts are laid out for the page as it is now.
+     * Locks the document while copying.
+     * @return nullptr if there is no such page
+     */
+    PageRef copyPage(size_t page) const;
     void deletePage(size_t pNr);
 
     static void setPageSize(PageRef p, double width, double height);
@@ -99,9 +105,9 @@ public:
     void lock();
     void unlock();
     bool try_lock();
-    void lock_shared();
-    void unlock_shared();
-    bool try_lock_shared();
+    void lock_shared() const;
+    void unlock_shared() const;
+    bool try_lock_shared() const;
 
     inline Util::PathStorageMode getPathStorageMode() const { return pathStorageMode; }
     inline void setPathStorageMode(Util::PathStorageMode m) { pathStorageMode = m; }
@@ -173,7 +179,7 @@ private:
     /**
      * The lock of the document
      */
-    std::shared_mutex documentLock;
+    mutable std::shared_mutex documentLock;
 };
 
 template <class InputIter>

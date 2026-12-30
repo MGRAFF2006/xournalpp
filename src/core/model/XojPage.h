@@ -17,7 +17,8 @@
 #include <string>        // for string
 #include <vector>        // for vector
 
-#include "util/Color.h"  // for Color
+#include "util/Color.h"         // for Color
+#include "util/ElementRange.h"  // for LayerRangeVector
 #include "util/PointerContainerView.h"
 #include "util/Util.h"  // for npos
 
@@ -96,6 +97,9 @@ public:
      * @return true if a text changed its shape
      */
     bool refreshTextLayout();
+
+    /// Shows exactly these layers and lays texts out for them. Only for copies, as nobody is told about it.
+    void showOnlyLayers(const LayerRangeVector& layers);
 
 private:
     /**

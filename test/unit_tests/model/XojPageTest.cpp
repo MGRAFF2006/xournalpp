@@ -1,6 +1,7 @@
 #include <cairo.h>
 #include <gtest/gtest.h>
 
+#include "model/Layer.h"
 #include "model/PageType.h"
 #include "model/XojPage.h"
 #include "util/Color.h"
@@ -54,3 +55,21 @@ TEST(XojPageHighlighterOperatorTest, SwitchingBackgroundTypesUpdatesOperator) {
 }
 
 }  // namespace
+
+TEST(XojPage, CopyShowsTheSameLayers) {
+    class Page: public XojPage {
+    public:
+        using XojPage::setLayerVisible;
+        using XojPage::XojPage;
+    };
+    Page page(500.0, 700.0);
+    page.getLayers().push_back(new Layer());
+    page.setLayerVisible(0, false);
+    page.setLayerVisible(1, false);
+    page.setBackgroundName("Paper");
+    const XojPage copy(page);
+    EXPECT_FALSE(copy.isLayerVisible(0));
+    EXPECT_FALSE(copy.isLayerVisible(1));
+    EXPECT_TRUE(copy.isLayerVisible(2));
+    EXPECT_EQ(copy.getBackgroundName(), "Paper");
+}
