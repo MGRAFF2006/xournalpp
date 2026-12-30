@@ -62,6 +62,7 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
 
     root.reset(new XmlNode(TAG_NAMES[TagType::XOURNAL]));
 
+    this->needsCurrentFileVersion = false;
     writeHeader();
 
     auto preview = doc->getPreview();
@@ -80,13 +81,22 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
         PageRef p = doc->getPage(i);
         visitPage(root.get(), p, doc, static_cast<int>(i), target);
     }
+    writeFileVersion();
 }
 
 void SaveHandler::writeHeader() {
     this->root->setAttrib(xoj::xml_attrs::CREATOR_STR, PROJECT_STRING);
+    // Reserves the attribute's place. writeFileVersion() sets the final value.
     this->root->setAttrib(xoj::xml_attrs::FILEVERSION_STR, FILE_FORMAT_VERSION);
     this->root->addChild(new XmlTextNode(TAG_NAMES[TagType::TITLE],
                                          std::string{"Xournal++ document - see "} + PROJECT_HOMEPAGE_URL));
+}
+
+void SaveHandler::writeFileVersion() {
+    // Released versions (<= 1.3) warn about version 5. Only claim it if the document contains something they misread.
+    constexpr int LAST_RELEASED_FILE_FORMAT_VERSION = 4;
+    this->root->setAttrib(xoj::xml_attrs::FILEVERSION_STR,
+                          this->needsCurrentFileVersion ? FILE_FORMAT_VERSION : LAST_RELEASED_FILE_FORMAT_VERSION);
 }
 
 auto SaveHandler::getColorStr(Color c, unsigned char alpha) -> std::string {
@@ -219,7 +229,12 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
             const XojFont& f = t->getFont();
 
             text->setAttrib(xoj::xml_attrs::FONT_STR, f.getName().c_str());
-            if (isMatrixHomogeneousScaling(*t) && !t->getFollowPage() && !t->getFlowAroundDrawings()) {
+            const bool pageLayout = t->getFollowPage() || t->getFlowAroundDrawings();
+            if (pageLayout || !isMatrixHomogeneousScaling(*t) || t->getWrap() != Text::NO_WRAP ||
+                t->getAlign() != TextAlignment::LEFT || t->getJustify()) {
+                this->needsCurrentFileVersion = true;
+            }
+            if (isMatrixHomogeneousScaling(*t) && !pageLayout) {
                 // Save as file version 4 for backward compatibility
                 text->setAttrib(xoj::xml_attrs::SIZE_STR, t->getTransformation().xx * f.getSize());
                 const auto& origin = t->getTransformation().shift;
@@ -228,6 +243,10 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
             } else {
                 text->setAttrib(xoj::xml_attrs::SIZE_STR, f.getSize());
                 text->setAttrib(xoj::xml_attrs::MATRIX_STR, makeMatrixVector(*t));
+                // Released versions refuse a text without these. We ignore them, as there is a matrix.
+                const auto origin = t->getVisibleOrigin();
+                text->setAttrib(xoj::xml_attrs::X_COORD_STR, origin.x);
+                text->setAttrib(xoj::xml_attrs::Y_COORD_STR, origin.y);
             }
             text->setAttrib(xoj::xml_attrs::COLOR_STR, getColorStr(t->getColor()).c_str());
             if (t->getFollowPage())
@@ -262,6 +281,7 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
                 const auto& s = i->getNaturalSize();
                 image->setAttrib(xoj::xml_attrs::NATURAL_SIZE_STR, std::vector<double>{s.width, s.height});
             } else {
+                this->needsCurrentFileVersion = true;
                 image->setAttrib(xoj::xml_attrs::MATRIX_STR, makeMatrixVector(*i));
             }
         } else if (e->getType() == ELEMENT_TEXIMAGE) {
@@ -281,9 +301,11 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
                 const auto& s = i->getNaturalSize();
                 image->setAttrib(xoj::xml_attrs::NATURAL_SIZE_STR, std::vector<double>{s.width, s.height});
             } else {
+                this->needsCurrentFileVersion = true;
                 image->setAttrib(xoj::xml_attrs::MATRIX_STR, makeMatrixVector(*i));
             }
         } else if (e->getType() == ELEMENT_LINK) {
+            this->needsCurrentFileVersion = true;
             auto* l = dynamic_cast<const Link*>(e);
             auto* link = new XmlTextNode(TAG_NAMES[TagType::LINK], l->getText());
             layer->addChild(link);

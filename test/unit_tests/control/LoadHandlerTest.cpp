@@ -10,6 +10,7 @@
  */
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <filesystem>
@@ -22,6 +23,7 @@
 
 #include <config-test.h>
 #include <gtest/gtest.h>
+#include <zlib.h>
 
 #include "control/xojfile/LoadHandler.h"
 #include "control/xojfile/SaveHandler.h"
@@ -1182,4 +1184,51 @@ TEST(ControlLoadHandler, TextPageLayoutSaveAndReopen) {
     }
     page->firePageChanged();
     checkSaveAndReload(doc);
+}
+
+/// Saves the document and returns the root element's start tag and the first <text> start tag
+static auto saveAndReadTags(const Document& doc) -> std::pair<std::string, std::string> {
+    const fs::path outPath = fs::temp_directory_path() / "xournalpp-test-units_fileversion.xopp";
+    DeleteFileUponReturn safeguard(outPath);
+    SaveHandler saver;
+    saver.prepareSave(&doc, outPath);
+    saver.saveTo(outPath);
+
+    std::string xml;
+    gzFile in = gzopen(char_cast(outPath.u8string().c_str()), "rb");
+    std::array<char, 4096> buffer{};
+    for (int n = 0; (n = gzread(in, buffer.data(), static_cast<unsigned int>(buffer.size()))) > 0;) {
+        xml.append(buffer.data(), static_cast<size_t>(n));
+    }
+    gzclose(in);
+    auto tag = [&](const char* start) {
+        auto pos = xml.find(start);
+        return pos == std::string::npos ? std::string{} : xml.substr(pos, xml.find('>', pos) - pos);
+    };
+    return {tag("<xournal"), tag("<text")};
+}
+
+TEST(ControlLoadHandler, SavesReleasedFileVersionUnlessNewerContentNeedsMore) {
+    auto doc = loadTestDocument(GET_TESTFILE(u8"load/text-fileversion-4.xopp"));
+    ASSERT_TRUE(doc);
+    // Xournal++ 1.3 opens this without a warning
+    EXPECT_NE(saveAndReadTags(*doc).first.find("fileversion=\"4\""), std::string::npos);
+
+    auto page = doc->getPage(0);
+    page->setSize(600, 800);
+    page->setBackgroundType(PageType(PageTypeFormat::Lined));
+    auto* text = dynamic_cast<Text*>(page->getSelectedLayer()->getElements().front().get());
+    ASSERT_TRUE(text);
+    text->setFollowPage(true);
+    page->firePageChanged();
+    const auto [root, tag] = saveAndReadTags(*doc);
+    EXPECT_NE(root.find("fileversion=\"5\""), std::string::npos);
+    // Xournal++ 1.3 warns, but can still open the file: it refuses texts without these
+    for (const char* attribute: {" x=\"", " y=\"", " size=\"", " matrix=\""}) {
+        EXPECT_NE(tag.find(attribute), std::string::npos) << attribute;
+    }
+
+    auto links = loadTestDocument(GET_TESTFILE(u8"load/links-fileversion-5.xopp"));
+    ASSERT_TRUE(links);
+    EXPECT_NE(saveAndReadTags(*links).first.find("fileversion=\"5\""), std::string::npos);
 }

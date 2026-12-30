@@ -68,6 +68,8 @@ protected:
     virtual void visitStrokeExtended(XmlPointNode* stroke, const Stroke* s);
 
     virtual void writeHeader();
+    /// Called once all pages are visited
+    virtual void writeFileVersion();
     virtual void writeSolidBackground(XmlNode* background, ConstPageRef p);
     virtual void writeAudio(XmlNode* node, const AudioContent& audio);
     virtual void writeBackgroundName(XmlNode* background, ConstPageRef p);
@@ -76,6 +78,7 @@ protected:
     std::unique_ptr<XmlNode> root{};
     bool firstPdfPageVisited;
     int attachBgId;
+    bool needsCurrentFileVersion = false;  ///< The document contains something released versions misread
 
     std::string errorMessage;
 

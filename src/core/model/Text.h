@@ -58,6 +58,8 @@ public:
     bool getFollowPage() const { return followPage; }
     void setFlowAroundDrawings(bool enabled);
     bool getFlowAroundDrawings() const { return flowAroundDrawings; }
+    /// Top left corner after the page's ruling and margins moved the text
+    xoj::util::Point<double> getVisibleOrigin() const;
     /// Refresh derived geometry after page edits; never stores a pointer to the page.
     bool updateLayoutContext(const XojPage& page);
 

@@ -242,6 +242,10 @@ TextLayout Text::createLayout(PangoLayout* source, double width) const {
     return TextLayout(source, width, lineSpacing, obstacles, layoutOffset);
 }
 
+xoj::util::Point<double> Text::getVisibleOrigin() const {
+    return getTransformation().translate(layoutOffset.x, layoutOffset.y).shift;
+}
+
 void Text::setFollowPage(bool enabled) {
     if (followPage && !enabled) {
         // Leaving page alignment keeps the box at its current visible position.

@@ -189,6 +189,19 @@ auto XojPage::getHighlighterOperator() const -> cairo_operator_t {
     return bgType.isSpecial() ? CAIRO_OPERATOR_MULTIPLY : this->getBackgroundColor().getHighlighterOperator();
 }
 
+bool XojPage::hasPageLayoutText() const {
+    return std::any_of(layer.begin(), layer.end(), [](const Layer* l) {
+        const auto& elements = l->getElementsView();
+        return std::any_of(elements.begin(), elements.end(), [](const Element* e) {
+            if (e->getType() != ELEMENT_TEXT) {
+                return false;
+            }
+            const auto* text = static_cast<const Text*>(e);
+            return text->getFollowPage() || text->getFlowAroundDrawings();
+        });
+    });
+}
+
 bool XojPage::refreshTextLayout() {
     bool changed = false;
     for (auto* l: layer) {
@@ -202,9 +215,15 @@ bool XojPage::refreshTextLayout() {
 }
 
 bool XojPage::prepareTextLayoutChange(bool documentAlreadyLocked) {
+    // Called after every stroke. Only the UI thread changes elements, so it can look without the lock, and
+    // does not wait for a running render job on pages without such text.
+    if (!hasPageLayoutText()) {
+        return false;
+    }
     auto mutex = documentMutex.lock();
     std::unique_lock<std::shared_mutex> lock;
-    if (mutex && !documentAlreadyLocked)
+    if (mutex && !documentAlreadyLocked) {
         lock = std::unique_lock(*mutex);
+    }
     return refreshTextLayout();
 }

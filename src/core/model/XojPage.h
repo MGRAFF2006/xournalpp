@@ -13,8 +13,8 @@
 
 #include <cstddef>  // for size_t
 #include <memory>
-#include <optional>
-#include <shared_mutex>  // for optional
+#include <optional>      // for optional
+#include <shared_mutex>  // for shared_mutex
 #include <string>        // for string
 #include <vector>        // for vector
 
@@ -95,6 +95,8 @@ protected:
     bool prepareTextLayoutChange(bool documentAlreadyLocked = false) override;
 
 private:
+    bool hasPageLayoutText() const;
+
     std::weak_ptr<std::shared_mutex> documentMutex;
 
     /**
