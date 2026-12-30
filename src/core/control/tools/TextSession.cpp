@@ -190,6 +190,10 @@ void TextSession::adaptTo(cairo_t* cr) const {
     cairo_get_matrix(cr, &now.matrix);
     now.options.reset(cairo_font_options_create());
     cairo_surface_get_font_options(cairo_get_target(cr), now.options.get());
+    Target own;
+    own.options.reset(cairo_font_options_create());
+    cairo_get_font_options(cr, own.options.get());
+    cairo_font_options_merge(now.options.get(), own.options.get());
     if (target.options && cairo_font_options_equal(target.options.get(), now.options.get()) &&
         target.matrix.xx == now.matrix.xx && target.matrix.xy == now.matrix.xy && target.matrix.yx == now.matrix.yx &&
         target.matrix.yy == now.matrix.yy) {
