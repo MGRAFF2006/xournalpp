@@ -6,13 +6,16 @@
 
 #include <glib.h>  // for g_message
 
+#include "model/Element.h"                   // for Element, ELEMENT_STROKE
 #include "model/Layer.h"                     // for Layer
+#include "model/Stroke.h"                    // for Stroke
 #include "model/XojPage.h"                   // for XojPage
 #include "view/DebugShowRepaintBounds.h"     // for IF_DEBUG_REPAINT
 #include "view/View.h"                       // for EditionTreatment, NORMAL...
 #include "view/background/BackgroundView.h"  // for BackgroundFlags, Backgro...
 
-#include "LayerView.h"  // for LayerView
+#include "LayerView.h"    // for LayerView
+#include "StrokeBands.h"  // for drawStrokesInBands
 
 /**
  * Mark stroke with Audio
@@ -20,6 +23,32 @@
 void DocumentView::setMarkAudioStroke(bool markAudioStroke) { this->markAudioStroke = markAudioStroke; }
 
 void DocumentView::setPdfCache(PdfCache* cache) { pdfCache = cache; }
+
+void DocumentView::setThreadCount(unsigned int count) { threadCount = count; }
+
+/// Draws runs of strokes with several threads and everything else as usual, keeping the order
+static void drawLayerInBands(const Layer* layer, const xoj::view::Context& ctx, unsigned int threadCount) {
+    std::vector<const Stroke*> run;
+    auto finishRun = [&]() {
+        xoj::view::drawStrokesInBands(run, ctx, threadCount);
+        run.clear();
+    };
+    double minX, minY, maxX, maxY;
+    cairo_clip_extents(ctx.cr, &minX, &minY, &maxX, &maxY);
+    for (const Element* e: layer->getElementsView()) {
+        const auto* stroke = e->getType() == ELEMENT_STROKE ? static_cast<const Stroke*>(e) : nullptr;
+        // A stroke that is being erased changes while we draw. It is protected for one thread only.
+        if (stroke && !stroke->getErasable()) {
+            run.push_back(stroke);
+            continue;
+        }
+        finishRun();
+        if (e->intersectsArea(minX, minY, maxX - minX, maxY - minY)) {
+            xoj::view::ElementView::createFromElement(e)->draw(ctx);
+        }
+    }
+    finishRun();
+}
 
 /**
  * Drawing first step
@@ -76,9 +105,13 @@ void DocumentView::drawPage(ConstPageRef page, cairo_t* cr, bool dontRenderEditi
                                (xoj::view::EditionTreatment) !this->dontRenderEditingStroke, xoj::view::NORMAL_COLOR,
                                page->getHighlighterOperator()};
     for (const Layer* layer: page->getLayersView()) {
-        if (layer->isVisible()) {
-            xoj::view::LayerView layerView(layer);
-            layerView.draw(context);
+        if (!layer->isVisible()) {
+            continue;
+        }
+        if (threadCount > 1) {
+            drawLayerInBands(layer, context, threadCount);
+        } else {
+            xoj::view::LayerView(layer).draw(context);
         }
     }
 

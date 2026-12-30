@@ -73,6 +73,7 @@ src/core/view/ImageView.cpp
 src/core/view/LayerView.cpp
 src/core/view/LinkView.cpp
 src/core/view/Mask.cpp
+src/core/view/StrokeBands.cpp
 src/core/view/StrokeView.cpp
 src/core/view/StrokeViewHelper.cpp
 src/core/view/TexImageView.cpp

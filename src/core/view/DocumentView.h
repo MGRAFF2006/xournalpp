@@ -61,6 +61,12 @@ public:
     void setPdfCache(PdfCache* cache);
 
     /**
+     * Draw long runs of strokes with several threads. The result is the same, pixel by pixel.
+     * Only has an effect when drawing the full page to an image surface.
+     */
+    void setThreadCount(unsigned int count);
+
+    /**
      * Drawing first step
      * @param page The page to draw
      * @param cr Draw to thgis context
@@ -89,5 +95,5 @@ private:
     PdfCache* pdfCache = nullptr;
     bool dontRenderEditingStroke = false;
     bool markAudioStroke = false;
-
+    unsigned int threadCount = 1;
 };

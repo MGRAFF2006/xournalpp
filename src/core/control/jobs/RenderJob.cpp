@@ -1,6 +1,8 @@
 #include "RenderJob.h"
 
+#include <algorithm>  // for clamp
 #include <mutex>    // for mutex
+#include <thread>   // for thread
 #include <utility>  // for move
 #include <vector>   // for vector
 
@@ -111,6 +113,8 @@ void RenderJob::renderToBuffer(cairo_t* cr) const {
     localView.setMarkAudioStroke(this->view->getXournal()->getControl()->getToolHandler()->getToolType() ==
                                  TOOL_PLAY_OBJECT);
     localView.setPdfCache(this->view->xournal->getCache());
+    // Leave a core to the user interface
+    localView.setThreadCount(std::clamp(std::thread::hardware_concurrency(), 2U, 9U) - 1);
 
     std::shared_lock<Document> lock(*this->view->xournal->getDocument());
     localView.drawPage(this->view->page, cr, false);
