@@ -123,10 +123,13 @@ auto VerticalToolHandler::finalize() -> std::unique_ptr<MoveUndoAction> {
     auto undo = std::make_unique<MoveUndoAction>(this->layer, this->page, this->refElements(), 0, dY, this->layer,
                                                  this->page);
 
+    Document* doc = this->control->getDocument();
+    doc->lock();
     for (auto&& e: this->elements) {
         e->move(0, dY);
         this->layer->addElement(std::move(e));
     }
+    doc->unlock();
     this->elements.clear();
 
     this->ownedElementsOriginalBoundingBox.translate(0, dY);
