@@ -3,3 +3,4 @@ dist/
 public/core/
 test-results/
 public/samples/
+*.tmp.mjs
