@@ -7,6 +7,7 @@ src/core/control/shaperecognizer/RecoSegment.cpp
 src/core/control/shaperecognizer/ShapeRecognizer.cpp
 src/core/control/tools/EraseHandler.cpp
 src/core/control/tools/Selector.cpp
+src/core/control/tools/TextSession.cpp
 src/core/control/xml/Attribute.cpp
 src/core/control/xml/DoubleArrayAttribute.cpp
 src/core/control/xml/DoubleAttribute.cpp
@@ -69,6 +70,7 @@ src/core/undo/InsertUndoAction.cpp
 src/core/undo/MoveUndoAction.cpp
 src/core/undo/RotateUndoAction.cpp
 src/core/undo/ScaleUndoAction.cpp
+src/core/undo/TextBoxUndoAction.cpp
 src/core/undo/UndoAction.cpp
 src/core/undo/UndoRedoHandler.cpp
 src/core/view/DocumentView.cpp

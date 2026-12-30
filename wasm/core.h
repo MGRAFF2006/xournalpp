@@ -67,6 +67,27 @@ void core_selection_delete(void);
 void core_selection_duplicate(double dx, double dy);
 void core_selection_color(uint32_t rgb);
 
+/// Edits the uppermost text at a place, or a new one there. Places in a text are byte offsets. While a text is edited,
+/// core_render draws it as it is now, and core_save writes it so. Every other change of the document ends it first.
+/// Returns 0 if that is not possible, 1 for an existing text, 2 for a new one, which takes the given looks.
+int core_text_begin(int page, double x, double y, uint32_t rgb, const char* font, double size);
+int core_text_page(void);
+const char* core_text_content(void);
+/// anchor is the other end of the selection
+void core_text_set(const char* content, int cursor, int anchor);
+void core_text_cursor(int cursor, int anchor);
+int core_text_find(double x, double y);
+/// The place some lines above or below the cursor, or -1
+int core_text_line(int count);
+/// Frame of the text and then the line that is the cursor, each as x, y, width, height
+void core_text_areas(double* areas);
+uint32_t core_text_color(void);
+double core_text_size(void);
+/// Whether it keeps to the ruling and margins of the page (1) and flows around drawings (2)
+int core_text_flow(void);
+void core_text_style(uint32_t rgb, double size, int flow);
+void core_text_end(void);
+
 /// Writes a .xopp file. A PDF or pictures behind the pages go next to it as path.bg.pdf and so on. Returns 0 on success.
 int core_save(const char* path);
 /// Writes one .xopp package with everything inside, which Xournal++ 1.3 and newer open. Without a PDF or pictures behind

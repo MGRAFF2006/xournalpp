@@ -22,6 +22,7 @@
 #include "control/shaperecognizer/ShapeRecognizer.h"
 #include "control/tools/EraseHandler.h"
 #include "control/tools/Selector.h"
+#include "control/tools/TextSession.h"
 #include "control/xojfile/LoadHandler.h"
 #include "control/xojfile/SaveHandler.h"
 #include "gui/LegacyRedrawable.h"
@@ -30,6 +31,7 @@
 #include "model/Layer.h"
 #include "model/PageListener.h"
 #include "model/Stroke.h"
+#include "model/Text.h"
 #include "model/XojPage.h"
 #include "undo/ColorUndoAction.h"
 #include "undo/DeleteUndoAction.h"
@@ -113,9 +115,15 @@ struct Session {
     Layer* selectedLayer = nullptr;
     std::vector<Element*> selected;
     InsertionOrder lifted;
+
+    std::unique_ptr<TextSession> text;
+    int textPage = -1;
+    int textLinePlace = -1;  ///< Where core_text_line went last
+    Range textArea;  ///< as drawn last
 };
 
 std::unique_ptr<Session> session;
+constexpr Color SELECTION_COLOR(0xffb8ccf5U);
 std::string error;
 std::string missingPdf;
 unsigned int threads = 1;
@@ -209,8 +217,54 @@ bool ready(int page = -1) {
     if (page != session->erasePage) {
         core_erase_end();
     }
+    core_text_end();
     return true;
 }
+
+/// The page has to be drawn again where the text was and where it is now
+void textChanged() {
+    auto& changes = *session->changes[static_cast<size_t>(session->textPage)];
+    changes.add(session->textArea);
+    session->textArea = session->text->getBounds();
+    changes.add(session->textArea);
+}
+
+/// Has the edited text in the document while it lives
+class TextInPlace {
+public:
+    TextInPlace() {
+        if (!session || !session->text || session->text->getContent().empty()) {
+            return;
+        }
+        session->text->updateContent();
+        auto copy = session->text->getText().cloneText();
+        shown = copy.get();
+        layer = pageAt(session->textPage)->getSelectedLayer();
+        if (const auto* original = session->text->getOriginal()) {
+            hidden = layer->removeElement(original);
+        }
+        if (hidden.e) {
+            layer->insertElement(std::move(copy), hidden.pos);
+        } else {
+            layer->addElement(std::move(copy));
+        }
+    }
+    ~TextInPlace() {
+        if (shown) {
+            layer->removeElement(shown);
+        }
+        if (hidden.e) {
+            layer->insertElement(std::move(hidden.e), hidden.pos);
+        }
+    }
+    TextInPlace(const TextInPlace&) = delete;
+    TextInPlace& operator=(const TextInPlace&) = delete;
+
+private:
+    Layer* layer = nullptr;
+    const Element* shown = nullptr;
+    InsertionPosition hidden;
+};
 
 bool addFile(zip_t* zip, const std::string& name, zip_source_t* source, bool compress) {
     const auto index = source ? zip_file_add(zip, name.c_str(), source, ZIP_FL_ENC_UTF_8) : -1;
@@ -306,6 +360,9 @@ int core_render(int page, double pixelsPerUnit, int x, int y, int width, int hei
         view.setPdfCache(session->pdf.get());
         view.setThreadCount(threads);
         view.drawPage(p, cr, false);
+        if (session->text && session->textPage == page) {
+            session->text->draw(cr);
+        }
     });
 }
 
@@ -317,6 +374,9 @@ int core_take_change(int* page, double* area) {
         // Text that follows the page or flows around drawings may have moved
         if (c->area && c->page->hasPageLayoutText() && c->page->refreshTextLayout()) {
             c->pageChanged();
+        }
+        if (c->area && session->text && session->textPage == c->index && session->text->pageChanged()) {
+            textChanged();
         }
         if (c->area && !c->area->empty()) {
             *page = c->index;
@@ -634,11 +694,120 @@ void core_selection_color(uint32_t rgb) {
     }
 }
 
+int core_text_begin(int page, double x, double y, uint32_t rgb, const char* font, double size) {
+    auto p = pageAt(page);
+    if (!p || !ready()) {
+        return 0;
+    }
+    core_select_none();
+    Text* original = TextSession::findText(p, x, y);
+    if (original) {
+        session->text = std::make_unique<TextSession>(p, original, SELECTION_COLOR);
+        p->fireElementChanged(original);
+    } else {
+        auto text = std::make_unique<Text>();
+        text->setColor(Color(rgb));
+        text->setFont(XojFont(font, size));
+        text->setTransformation(xoj::util::Matrix::TRANSLATION(x, y - text->getBoundingBox().height / 2));
+        text->setFollowPage(true);
+        session->text = std::make_unique<TextSession>(p, std::move(text), SELECTION_COLOR);
+    }
+    session->textPage = page;
+    session->textArea = session->text->getBounds();
+    textChanged();
+    return original ? 1 : 2;
+}
+
+int core_text_page() { return session && session->text ? session->textPage : -1; }
+
+const char* core_text_content() { return core_text_page() < 0 ? "" : session->text->getContent().c_str(); }
+
+void core_text_set(const char* content, int cursor, int anchor) {
+    if (core_text_page() >= 0) {
+        session->text->setContent(content);
+        core_text_cursor(cursor, anchor);
+        textChanged();
+    }
+}
+
+void core_text_cursor(int cursor, int anchor) {
+    if (core_text_page() >= 0) {
+        session->text->setCursor(cursor, anchor);
+        textChanged();
+    }
+}
+
+int core_text_find(double x, double y) { return core_text_page() < 0 ? 0 : session->text->findPlace(x, y); }
+
+int core_text_line(int count) {
+    if (core_text_page() < 0) {
+        return -1;
+    }
+    // Several steps in a row keep the abscissa of the first one
+    if (session->text->getCursor() != session->textLinePlace) {
+        session->text->rememberLine();
+    }
+    const int place = session->text->moveLines(count).value_or(-1);
+    session->textLinePlace = place;
+    return place;
+}
+
+void core_text_areas(double* areas) {
+    if (core_text_page() < 0) {
+        return;
+    }
+    const auto cursor =
+            session->text->getText().getTransformation() * Rectangle<double>(session->text->getCursorBox(false));
+    const Rectangle<double> frame(session->text->getBounds());
+    const double values[] = {frame.x, frame.y, frame.width, frame.height, cursor.x, cursor.y, cursor.width, cursor.height};
+    std::copy(std::begin(values), std::end(values), areas);
+}
+
+uint32_t core_text_color() {
+    return core_text_page() < 0 ? 0 : uint32_t(session->text->getText().getColor()) & 0xffffffU;
+}
+double core_text_size() { return core_text_page() < 0 ? 0 : session->text->getText().getFontSize(); }
+int core_text_flow() {
+    return core_text_page() < 0 ? 0 :
+                                  (session->text->getText().getFollowPage() ? 1 : 0) |
+                                          (session->text->getText().getFlowAroundDrawings() ? 2 : 0);
+}
+
+void core_text_style(uint32_t rgb, double size, int flow) {
+    if (core_text_page() < 0) {
+        return;
+    }
+    Text& text = session->text->getText();
+    text.setColor(Color(rgb));
+    text.setFont(XojFont(text.getFontName(), size));
+    text.setFollowPage(flow & 1);
+    text.setFlowAroundDrawings(flow & 2);
+    session->text->styleChanged();
+    textChanged();
+}
+
+void core_text_end() {
+    if (core_text_page() < 0) {
+        return;
+    }
+    textChanged();
+    // Finishing tells the listeners, which must not find a session any more
+    auto text = std::move(session->text);
+    session->textPage = -1;
+    session->textLinePlace = -1;
+    if (auto undo = text->finish(*session->doc)) {
+        session->undo.addUndoAction(std::move(undo));
+    }
+}
+
 int core_save(const char* path) {
-    if (!ready()) {
+    if (!session) {
         return 1;
     }
+    putBack();
     core_erase_end();
+    // Saved in the middle of typing, as it is now
+    const TextInPlace text;
     error.clear();
     // The PDF behind the pages is written next to the document's own path, and only if it is not there yet
     const fs::path before = session->doc->getFilepath();

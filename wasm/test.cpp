@@ -178,6 +178,51 @@ int main(int argc, char** argv) {
     CHECK(core_save_copy((temp / "lifted.xopp").c_str()) == 0);
     CHECK(core_open((temp / "lifted.xopp").c_str()) > 0 && core_page_elements(0) == original + 1);
 
+    // Typing
+    CHECK(core_open((files + "/packaged_xopp/suite.xopp").c_str()) > 0);
+    forgetChanges();
+    before = picture(0);
+    CHECK(core_text_begin(0, 300, 500, 0x3333cc, "Sans", 12) == 2 && core_text_page() == 0);
+    expectChangesReported(before, 0);
+    before = picture(0);
+    core_text_set("Grüße\nzweite Zeile", 7, 7);
+    expectChangesReported(before, 0);
+    CHECK(core_text_line(1) == 8 + 5 && core_text_line(-1) == 7 && core_text_line(-1) == -1);
+    Area frame[2];
+    core_text_areas(&frame[0].x);
+    CHECK(frame[0].w > 50 && frame[1].h > 5 && core_text_find(frame[1].x, frame[1].y + frame[1].h / 2) == 7);
+    before = picture(0);
+    core_text_cursor(7, 0);
+    expectChangesReported(before, 0);
+    core_text_cursor(0, 0);
+    before = picture(0);
+    core_text_style(0xff0000, 20, core_text_flow());
+    CHECK(core_text_color() == 0xff0000 && core_text_size() == 20);
+    expectChangesReported(before, 0);
+    const auto typed = picture(0);
+    // Saved in the middle of typing, which goes on
+    CHECK(core_save((temp / "typing.xopp").c_str()) == 0 && core_page_elements(0) == original && core_text_page() == 0);
+    CHECK(typed == picture(0));
+    core_text_end();
+    CHECK(core_text_page() == -1 && core_page_elements(0) == original + 1);
+    forgetChanges();
+    CHECK(typed == picture(0));
+    core_text_areas(&frame[0].x);
+    CHECK(core_text_begin(0, frame[0].x + 5, frame[0].y + 5, 0, "Sans", 12) == 1);
+    CHECK(std::string(core_text_content()) == "Grüße\nzweite Zeile");
+    core_text_end();
+    core_undo();  // the unchanged text cannot be undone, but its creation
+    CHECK(core_page_elements(0) == original);
+    core_redo();
+    CHECK(core_text_begin(0, frame[0].x + 5, frame[0].y + 5, 0, "Sans", 12) == 1);
+    core_text_set("", 0, 0);
+    CHECK(core_save((temp / "empty.xopp").c_str()) == 0);
+    core_text_end();
+    CHECK(core_page_elements(0) == original);
+    core_undo();
+    CHECK(typed == picture(0));
+    CHECK(core_open((temp / "typing.xopp").c_str()) > 0 && core_page_elements(0) == original + 1 && typed == picture(0));
+
     // A clean shape
     CHECK(core_open((files + "/packaged_xopp/suite.xopp").c_str()) > 0);
     std::vector<double> square;
