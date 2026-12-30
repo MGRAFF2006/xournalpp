@@ -326,7 +326,7 @@ auto Text::computePageLayout(const XojPage& page) const -> PageLayout {
         res.width = (right - origin.x) / matrix.xx;
         res.offset = inverse * origin;
     } else if (flowAroundDrawings && wrapWidth == NO_WRAP) {
-        res.width = std::max(1.0, page.getWidth() - matrix.shift.x - 20);
+        res.width = std::max(1.0, page.getWidth() - matrix.shift.x - 20) / std::hypot(matrix.xx, matrix.yx);
     }
     if (flowAroundDrawings) {
         for (const auto* layer: page.getLayersView()) {
