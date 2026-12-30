@@ -36,7 +36,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 
 header, .bar, nav { display: flex; align-items: center; gap: 2px; background: #fff; }
 header { padding: 4px max(10px, env(safe-area-inset-right)) 2px max(6px, env(safe-area-inset-left)); }
-header .primary { min-height: 40px; margin-left: 6px; }
+header button:not(.icon) { min-height: 40px; margin-left: 6px; }
 #note .icon { display: inline-grid; place-items: center; min-width: 44px; padding: 0; border-color: transparent; font-size: 22px; }
 .name { flex: 1; min-width: 0; }
 .name * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

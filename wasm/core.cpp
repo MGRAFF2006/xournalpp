@@ -33,6 +33,7 @@
 #include "model/Stroke.h"
 #include "model/Text.h"
 #include "model/XojPage.h"
+#include "pdf/base/XojCairoPdfExport.h"
 #include "undo/ColorUndoAction.h"
 #include "undo/DeleteUndoAction.h"
 #include "undo/GroupUndoAction.h"
@@ -830,7 +831,7 @@ int core_save(const char* path) {
     // The PDF behind the pages is written next to the document's own path, and only if it is not there yet
     const fs::path before = session->doc->getFilepath();
     session->doc->setFilepath(path);
-    if (session->doc->getPdfPageCount() > 0) {
+    if (session->doc->getPdfPageCount() > 0 && !session->doc->isAttachPdf()) {
         session->doc->setPdfAttributes(session->doc->getPdfFilepath(), true);
     }
     SaveHandler save;
@@ -840,19 +841,34 @@ int core_save(const char* path) {
     error = save.getErrorMessage();
     for (const auto& file: save.getAttachments()) {
         if (error.empty() && file.string().ends_with(".bg.pdf")) {
-            session->doc->setPdfAttributes(file, true);  // so that the next time finds it there
+            session->doc->setAttachedCopy(file);  // so that the next time finds it there
         }
     }
     return error.empty() ? 0 : 1;
 }
 
+int core_export_pdf(const char* path) {
+    if (!session) {
+        return 1;
+    }
+    putBack();
+    core_erase_end();
+    const TextInPlace text;
+    XojCairoPdfExport pdf(session->doc.get(), nullptr);
+    if (!pdf.createPdf(path, false)) {
+        error = pdf.getLastError();
+        return 1;
+    }
+    return 0;
+}
+
 int core_save_copy(const char* path) {
     const fs::path target(path);
     // The files of the copy are packed and removed
-    const fs::path pdf = session ? session->doc->getPdfFilepath() : fs::path();
+    const auto copy = session ? session->doc->getAttachedCopy() : std::nullopt;
     const bool saved = core_save(path) == 0;
-    if (session && session->doc->getPdfPageCount() > 0) {
-        session->doc->setPdfAttributes(pdf, true);
+    if (session) {
+        session->doc->setAttachedCopy(copy.value_or(fs::path()));
     }
     if (!saved) {
         return 1;

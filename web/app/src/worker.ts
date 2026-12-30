@@ -162,6 +162,7 @@ const operations: Operations = {
     const names = core.FS.readdir('/draft').filter(name => name.startsWith('note.xopp.')), fresh = names.filter(name => all || !beside.includes(name)); beside = names; changed = false;
     return { note: read('/draft/note.xopp'), beside: fresh.map(name => ({ name, bytes: read(`/draft/${name}`) })) };
   },
+  exportPdf() { clear('/copy'); if (core.ccall('core_export_pdf', 'number', ['string'], ['/copy/note.pdf'])) throw new Error(message() || 'The PDF could not be made.'); const bytes = read('/copy/note.pdf'); clear('/copy'); return bytes; },
   copy() { clear('/copy'); if (core.ccall('core_save_copy', 'number', ['string'], ['/copy/note.xopp'])) throw new Error(message()); const bytes = read('/copy/note.xopp'); clear('/copy'); return bytes; },
 };
 const transfers = (value: unknown): Transferable[] => value instanceof ArrayBuffer ? [value] : value && typeof value === 'object' ? 'pixels' in value ? [value.pixels as ArrayBuffer] : 'note' in value ? [value.note as ArrayBuffer, ...(value as unknown as ReturnType<Operations['draft']>).beside.map(({ bytes }) => bytes)] : [] : [];

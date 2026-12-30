@@ -86,6 +86,12 @@ test('writes on a PDF, keeps it over a reload and saves one file with the PDF in
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save a copy' }).click()]), file = await download.path(); expect(readFileSync(file).subarray(0, 2).toString()).toBe('PK');
   await page.getByRole('button', { name: 'Close' }).click(); await page.locator('[data-part=files]').setInputFiles({ name: 'again.xopp', mimeType: 'application/octet-stream', buffer: readFileSync(file) }); await whole(page); expect(Math.abs(await ink(page, 60, 700, 300, 100) - written)).toBeLessThan(4);
 });
+test('makes a PDF of the pages with everything on them', async ({ page }) => {
+  await open(page, 'Lecture'); await drag(page, [[70, 760], [350, 780]]); await kept(page); const written = await ink(page, 60, 700, 300, 100), text = await ink(page, 60, 60, 460, 300);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'PDF', exact: true }).click()]); expect(download.suggestedFilename()).toBe('Lecture-notes.pdf'); const bytes = readFileSync(await download.path());
+  await page.getByRole('button', { name: 'Close' }).click(); await page.locator('[data-part=files]').setInputFiles({ name: 'made.pdf', mimeType: 'application/pdf', buffer: bytes }); await whole(page); await expect(page.locator('[data-part=count]')).toHaveText('of 4');
+  expect(Math.abs(await ink(page, 60, 700, 300, 100) / written - 1)).toBeLessThan(.15); expect(Math.abs(await ink(page, 60, 60, 460, 300) / text - 1)).toBeLessThan(.15);
+});
 test('asks for a PDF that was moved', async ({ page }) => {
   await page.goto('./'); const note = '<?xml version="1.0"?><xournal creator="test" fileversion="4"><page width="595.3" height="841.9"><background type="pdf" domain="absolute" filename="/home/someone/Lecture.pdf" pageno="1"/><layer/></page></xournal>';
   await page.locator('[data-part=files]').setInputFiles({ name: 'moved.xopp', mimeType: 'application/octet-stream', buffer: Buffer.from(note) }); await drawn(page); await expect(page.locator('[data-part=missing]')).toContainText('Lecture.pdf');

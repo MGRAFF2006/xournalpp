@@ -40,6 +40,8 @@ export interface Operations {
   draft(all: boolean): { note: ArrayBuffer; beside: { name: string; bytes: ArrayBuffer }[] };
   /** One file with everything inside. */
   copy(): ArrayBuffer;
+  /** All pages as they look. */
+  exportPdf(): ArrayBuffer;
 }
 export type Request = { [K in keyof Operations]: { id: number; op: K; args: Parameters<Operations[K]> } }[keyof Operations];
 /** Pages to keep drawn, the most urgent first, with the part that can be seen. */

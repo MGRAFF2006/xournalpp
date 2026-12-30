@@ -269,6 +269,18 @@ int main(int argc, char** argv) {
         std::printf("%s\n", core_error());
     }
     CHECK(picture(0) == marked);
+    // As a PDF for others
+    CHECK(core_export_pdf((temp / "export.pdf").c_str()) == 0);
+    CHECK(core_open((temp / "export.pdf").c_str()) == pages);
+    {
+        const auto exported = picture(0);
+        size_t different = 0;
+        for (size_t i = 0; i < exported.size(); ++i) {
+            different += std::abs(exported[i] - marked[i]) > 60;
+        }
+        CHECK(exported.size() == marked.size() && different < exported.size() / 100);
+    }
+    CHECK(core_open(copy.c_str()) == pages);
     // And once more from the package
     CHECK(core_save_copy((temp / "sub" / "again.xopp").c_str()) == 0);
     CHECK(core_open((temp / "sub" / "again.xopp").c_str()) == pages && picture(0) == marked);

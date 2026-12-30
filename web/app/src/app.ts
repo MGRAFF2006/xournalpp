@@ -287,12 +287,21 @@ async function store(): Promise<void> {
   await storing; storing = undefined; controls();
 }
 const copyName = (name: string) => { const [, base, count] = /^(.*?)(?:-copy(?:-(\d+))?)?$/.exec(name.replace(/\.(xopp|xoj|pdf)$/i, ''))!; return `${base}-copy${/-copy/.test(name) ? `-${Number(count ?? 1) + 1}` : ''}.xopp`; };
+function download(bytes: ArrayBuffer, name: string, type: string) {
+  const link = document.createElement('a'), url = URL.createObjectURL(new Blob([bytes], { type })); link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
 async function saveCopy() {
   if (!open || busy > 3) return;
   await typing.end(); const target = open, bytes = await ask(core => core.run('copy'));
   if (!bytes || open !== target) return;
-  const name = copyName(target.name), link = document.createElement('a'), url = URL.createObjectURL(new Blob([bytes], { type: 'application/x-xopp' }));
-  link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 60_000); target.name = name; target.uncopied = false; part('name').textContent = name; controls();
+  const name = copyName(target.name); download(bytes, name, 'application/x-xopp'); target.name = name; target.uncopied = false; part('name').textContent = name; controls();
+}
+/** For others. The note itself stays as it is. */
+async function savePdf() {
+  if (!open || busy > 3) return;
+  const button = part<HTMLButtonElement>('pdf-copy'), target = open; await typing.end(); button.disabled = true; button.textContent = 'Making…';
+  const bytes = await ask(core => core.run('exportPdf')); button.disabled = false; button.textContent = 'PDF';
+  if (bytes && open === target) download(bytes, `${target.name.replace(/\.(xopp|xoj|pdf)$/i, '')}-notes.pdf`, 'application/pdf');
 }
 async function refreshDrafts() {
   const drafts = await listDrafts().catch(() => []), list = part('drafts'); part('kept').hidden = !drafts.length;
@@ -341,7 +350,7 @@ async function step(op: 'undo' | 'redo') { if (gesture) return; await typing.end
 const removeChosen = () => { if (!chosen) return; chosen = undefined; frame.hide(); void ask(core => core.run('remove')); };
 const on = (name: string, action: () => void) => part(name).addEventListener('click', action);
 for (const button of document.querySelectorAll<HTMLElement>('[data-tool-button]')) button.addEventListener('click', () => setTool(button.dataset.toolButton as ToolName));
-on('undo', () => void step('undo')); on('redo', () => void step('redo')); on('save', () => void saveCopy()); on('close', () => void leave());
+on('undo', () => void step('undo')); on('redo', () => void step('redo')); on('save', () => void saveCopy()); on('pdf-copy', () => void savePdf()); on('close', () => void leave());
 on('remove', removeChosen); on('duplicate', () => void ask(core => core.run('duplicate', 12)).then(now => choose(now)));
 on('previous', () => go((open?.page ?? 0) - 1)); on('next', () => go((open?.page ?? 0) + 1)); on('smaller', () => zoomBy(1 / 1.25)); on('larger', () => zoomBy(1.25)); on('fit', fit);
 on('open', () => part<HTMLInputElement>('files').click()); on('restart', () => location.reload());

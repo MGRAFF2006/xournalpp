@@ -53,10 +53,12 @@ src/core/model/TextLayout.cpp
 src/core/model/XojPage.cpp
 src/core/model/eraser/ErasableStroke.cpp
 src/core/model/eraser/ErasableStrokeOverlapTree.cpp
+src/core/pdf/base/XojCairoPdfExport.cpp
 src/core/pdf/base/XojPdfAction.cpp
 src/core/pdf/base/XojPdfBookmarkIterator.cpp
 src/core/pdf/base/XojPdfDocument.cpp
 src/core/pdf/base/XojPdfDocumentInterface.cpp
+src/core/pdf/base/XojPdfExport.cpp
 src/core/pdf/base/XojPdfPage.cpp
 src/core/pdf/popplerapi/PopplerGlibAction.cpp
 src/core/pdf/popplerapi/PopplerGlibDocument.cpp

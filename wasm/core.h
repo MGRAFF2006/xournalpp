@@ -93,6 +93,8 @@ int core_save(const char* path);
 /// Writes one .xopp package with everything inside, which Xournal++ 1.3 and newer open. Without a PDF or pictures behind
 /// the pages it is the usual .xopp file. Returns 0 on success.
 int core_save_copy(const char* path);
+/// Writes a PDF of all pages as they look, with everything behind them. Returns 0 on success.
+int core_export_pdf(const char* path);
 
 #ifdef __cplusplus
 }

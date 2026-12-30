@@ -34,5 +34,8 @@ inline GtkTreeStore* gtk_tree_store_new(int, ...) {
 inline void gtk_tree_store_append(GtkTreeStore*, GtkTreeIter*, GtkTreeIter*) {}
 inline void gtk_tree_store_set(GtkTreeStore*, GtkTreeIter*, ...) {}
 inline void gtk_tree_model_foreach(GtkTreeModel*, GtkTreeModelForeachFunc, gpointer) {}
+inline gboolean gtk_tree_model_get_iter_first(GtkTreeModel*, GtkTreeIter*) { return FALSE; }
+inline gboolean gtk_tree_model_iter_children(GtkTreeModel*, GtkTreeIter*, GtkTreeIter*) { return FALSE; }
+inline gboolean gtk_tree_model_iter_next(GtkTreeModel*, GtkTreeIter*) { return FALSE; }
 inline void gtk_tree_model_get(GtkTreeModel*, GtkTreeIter*, ...) {}
 inline void gtk_widget_get_allocation(GtkWidget*, GtkAllocation* a) { *a = {0, 0, 0, 0}; }
