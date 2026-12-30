@@ -13,14 +13,8 @@ BaseExportJob::BaseExportJob(Control* control, const std::string& name): Blockin
 BaseExportJob::~BaseExportJob() = default;
 
 auto BaseExportJob::checkOverwriteBackgroundPDF(fs::path const& file) const -> bool {
-    auto backgroundPDF = control->getDocument()->getPdfFilepath();
     try {
-        if (backgroundPDF.empty() || !fs::exists(backgroundPDF)) {
-            // If there is no background, we can return
-            return true;
-        }
-
-        if (fs::weakly_canonical(file) == fs::weakly_canonical(backgroundPDF)) {
+        if (control->getDocument()->isPdfFile(file)) {
             // If the new file name (with the selected extension) is the previously selected pdf, warn the user
             std::string msg = _("Do not overwrite the background PDF! This will cause errors!");
             XojMsgBox::showErrorToUser(control->getGtkWindow(), msg);

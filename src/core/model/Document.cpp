@@ -109,6 +109,18 @@ auto Document::getFilepath() const -> fs::path { return filepath; }
 
 auto Document::getPdfFilepath() const -> fs::path { return pdfFilepath; }
 
+auto Document::getPdfFile() const -> fs::path {
+    std::error_code ignored;
+    return attachedCopy && fs::is_regular_file(*attachedCopy, ignored) ? *attachedCopy : pdfFilepath;
+}
+
+auto Document::isPdfFile(const fs::path& file) const -> bool {
+    auto same = [&file](const fs::path& pdf) {
+        return !pdf.empty() && fs::exists(pdf) && fs::weakly_canonical(file) == fs::weakly_canonical(pdf);
+    };
+    return same(pdfFilepath) || (attachedCopy && same(*attachedCopy));
+}
+
 auto Document::createSaveFoldername(const fs::path& lastSavePath) const -> fs::path {
     if (!filepath.empty()) {
         return filepath.parent_path();

@@ -68,12 +68,9 @@ void exportPdf(Document* doc, const fs::path& output, const char* range, const c
     pdfe->setExportBackground(exportBackground);
 
     // Check if we're trying to overwrite the background PDF file
-    auto backgroundPDF = doc->getPdfFilepath();
     try {
-        if (!backgroundPDF.empty() && fs::exists(backgroundPDF)) {
-            if (fs::weakly_canonical(output) == fs::weakly_canonical(backgroundPDF)) {
-                throw std::invalid_argument{_("Do not overwrite the background PDF! This will cause errors!")};
-            }
+        if (doc->isPdfFile(output)) {
+            throw std::invalid_argument{_("Do not overwrite the background PDF! This will cause errors!")};
         }
     } catch (const fs::filesystem_error& fe) {
         throw std::runtime_error{FS(_F("The check for overwriting the background failed with: {1}") % fe.what())};

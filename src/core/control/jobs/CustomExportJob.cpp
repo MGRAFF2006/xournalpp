@@ -64,7 +64,8 @@ void CustomExportJob::run() {
 
         pdfe->setExportBackground(parameters->backgroundType);
 
-        if (!pdfe->createPdf(this->filepath, parameters->pageRanges, parameters->progressiveMode)) {
+        if (testFilepath(this->filepath) &&
+            !pdfe->createPdf(this->filepath, parameters->pageRanges, parameters->progressiveMode)) {
             this->errorMsg = pdfe->getLastError();
         }
 

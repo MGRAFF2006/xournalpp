@@ -48,6 +48,10 @@ public:
     /// The file beside the note that is known to hold a copy of the present PDF
     const std::optional<fs::path>& getAttachedCopy() const { return attachedCopy; }
     void setAttachedCopy(fs::path file) { attachedCopy = std::move(file); }
+    /// Where to read the PDF from: the copy beside the note, if there is one, as the original can change
+    fs::path getPdfFile() const;
+    /// Whether the PDF is in this file, which must not be overwritten then. Throws filesystem_error.
+    bool isPdfFile(const fs::path& file) const;
     bool readPdf(const fs::path& filename, bool initPages, bool attachToDocument,
                  std::unique_ptr<std::string> data = {});
     void resetPdf();

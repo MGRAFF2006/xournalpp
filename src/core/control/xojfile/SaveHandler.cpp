@@ -408,7 +408,7 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
             firstPdfPageVisited = true;
 
             // For recovery, no copy is needed of a PDF that is on disk, nor can a missing one be attached
-            const auto& pdf = doc->getPdfFilepath();
+            const auto pdf = forRecovery ? doc->getPdfFile() : doc->getPdfFilepath();
             std::error_code ignored;
             const bool refer = forRecovery && (doc->getPdfPageCount() == 0 ||
                                                (pdf.is_absolute() && fs::is_regular_file(pdf, ignored)));
@@ -419,7 +419,7 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
             } else {
                 // "absolute" just means path. For backward compatibility, it is hard to change the word
                 background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ABSOLUTE]);
-                auto normalizedPath = Util::normalizeAssetPath(doc->getPdfFilepath(), target.parent_path(),
+                auto normalizedPath = Util::normalizeAssetPath(pdf, target.parent_path(),
                                                                doc->getPathStorageMode());
                 background->setAttrib(xoj::xml_attrs::FILENAME_STR, normalizedPath.c_str());
             }

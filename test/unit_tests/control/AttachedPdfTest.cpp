@@ -9,6 +9,7 @@
  * @license GNU GPLv2 or later
  */
 
+#include <cstdint>
 #include <fstream>
 #include <memory>
 #include <string>
@@ -23,6 +24,7 @@
 #include <sys/resource.h>
 #endif
 
+#include "control/ExportHelper.h"
 #include "control/xojfile/LoadHandler.h"
 #include "control/xojfile/SaveHandler.h"
 #include "model/Document.h"
@@ -46,8 +48,9 @@ protected:
         cairo_t* cr = cairo_create(surface);
         for (int i = 0; i < pages; ++i) {
             // Different everywhere, or it would compress to nothing
-            for (int k = 1; k < 2000; ++k) {
-                cairo_line_to(cr, (k * k * 7919 + i) % 300, (k * k * 104729 + i) % 200);
+            for (int64_t k = 1; k < 2000; ++k) {
+                cairo_line_to(cr, static_cast<double>((k * k * 7919 + i) % 300),
+                              static_cast<double>((k * k * 104729 + i) % 200));
             }
             cairo_stroke(cr);
             cairo_show_page(cr);
@@ -172,6 +175,48 @@ TEST_F(AttachedPdfTest, RecoveryRefersToThePdfOnDisk) {
     EXPECT_EQ(save(*three, recovery, true), "");
     EXPECT_EQ(load(recovery), Pages(3, 3));
     EXPECT_EQ(files(), 3);
+}
+
+TEST_F(AttachedPdfTest, RecoveryPrefersTheCopyBesideTheNote) {
+    const auto source = makePdf("slides.pdf", 2);
+    auto doc = annotate(source);
+    ASSERT_EQ(save(*doc, folder / "note.xopp"), "");
+    const auto recovery = folder / "recovery.xopp";
+    EXPECT_EQ(save(*doc, recovery, true), "");
+    makePdf("newer.pdf", 3);
+    fs::rename(folder / "newer.pdf", source);
+    EXPECT_EQ(load(recovery), Pages(2, 2));
+}
+
+TEST_F(AttachedPdfTest, ExportsNeverOverwriteThePdfOfTheNote) {
+    const auto source = makePdf("slides.pdf", 2);
+    auto doc = annotate(source);
+    const auto note = folder / "note.xopp", pdf = folder / "note.xopp.bg.pdf";
+    ASSERT_EQ(save(*doc, note), "");
+    const auto before = content(pdf);
+    for (const auto& forbidden: {source, pdf}) {
+        EXPECT_THROW(ExportHelper::exportPdf(doc.get(), forbidden, "1", nullptr, EXPORT_BACKGROUND_ALL, false,
+                                             PdfExportBackend::DEFAULT),
+                     std::exception);
+        EXPECT_EQ(content(forbidden), before);
+    }
+    // The original is not needed any more
+    fs::remove(source);
+    ExportHelper::exportPdf(doc.get(), folder / "out.pdf", nullptr, nullptr, EXPORT_BACKGROUND_ALL, false,
+                            PdfExportBackend::DEFAULT);
+    Document exported(&handler);
+    EXPECT_TRUE(exported.readPdf(folder / "out.pdf", true, false));
+    EXPECT_EQ(exported.getPdfPageCount(), 2);
+}
+
+TEST_F(AttachedPdfTest, ExportsAPdfThatIsInNoFile) {
+    Document packaged(&handler);
+    ASSERT_TRUE(packaged.readPdf("bg.pdf", true, true, std::make_unique<std::string>(content(makePdf("two.pdf", 2)))));
+    ExportHelper::exportPdf(&packaged, folder / "out.pdf", nullptr, nullptr, EXPORT_BACKGROUND_ALL, false,
+                            PdfExportBackend::DEFAULT);
+    Document exported(&handler);
+    EXPECT_TRUE(exported.readPdf(folder / "out.pdf", true, false));
+    EXPECT_EQ(exported.getPdfPageCount(), 2);
 }
 
 TEST_F(AttachedPdfTest, RecoveryNeverTakesThePdfOfAnotherNote) {
