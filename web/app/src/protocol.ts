@@ -4,6 +4,8 @@ export interface PageSize { width: number; height: number }
 export interface Opened { pages: PageSize[]; /** Name of the PDF that has to be chosen. */ missing: string; threads: number }
 export interface Selection { count: number; area: Area; onlyInk: boolean }
 export interface Picture { width: number; height: number; pixels: ArrayBuffer }
+/** The text being typed. `cursor` counts as strings do here. `above` and `below` are the places one line further, if there is one. `follow` keeps it to the lines of the page. */
+export interface TextState { content: string; cursor: number; above: number | undefined; below: number | undefined; frame: Area; caret: Area; color: number; size: number; follow: boolean; around: boolean }
 /** What the steps back and forward are, and whether something changed since the last `save`. */
 export interface Status { undo: boolean; redo: boolean; changed: boolean }
 
@@ -25,6 +27,13 @@ export interface Operations {
   remove(): void;
   duplicate(by: number): Selection | undefined;
   recolor(color: number): Selection | undefined;
+  /** Types into the text at a place, or a new one with these looks. */
+  textBegin(page: number, x: number, y: number, looks: Pick<TextState, 'color' | 'size' | 'follow' | 'around'>): TextState | undefined;
+  textSet(content: string, cursor: number, anchor: number): TextState | undefined;
+  textCursor(cursor: number, anchor: number): TextState | undefined;
+  textStyle(looks: Pick<TextState, 'color' | 'size' | 'follow' | 'around'>, cursor: number): TextState | undefined;
+  textFind(x: number, y: number): number;
+  textEnd(): void;
   undo(): void;
   redo(): void;
   /** The document as it is kept on this device. The PDF does not change, so it comes only the first time or with `all`. */

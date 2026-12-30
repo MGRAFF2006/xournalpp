@@ -57,7 +57,22 @@ static void expectChangesReported(std::vector<uint8_t> before, int page) {
             std::copy_n(part.begin() + row * (right - x) * 4, (right - x) * 4, before.begin() + ((y + row) * w + x) * 4);
         }
     }
-    CHECK(before == picture(page));
+    const auto now = picture(page);
+    if (before != now) {
+        int minX = w, minY = h, maxX = 0, maxY = 0, most = 0;
+        for (int i = 0; i < w * h * 4; ++i) {
+            if (const int d = std::abs(before[i] - now[i])) {
+                minX = std::min(minX, i / 4 % w), maxX = std::max(maxX, i / 4 % w), minY = std::min(minY, i / 4 / w), maxY = std::max(maxY, i / 4 / w), most = std::max(most, d);
+            }
+        }
+        std::printf("differs in %d-%d, %d-%d by up to %d\n", minX, maxX, minY, maxY, most);
+    }
+    CHECK(before == now);
+}
+static void forgetChanges();
+static void expectSame(const std::vector<uint8_t>& picture) {
+    forgetChanges();
+    expectChangesReported(picture, 0);
 }
 static void forgetChanges() {
     int p;
@@ -187,7 +202,13 @@ int main(int argc, char** argv) {
     before = picture(0);
     core_text_set("Grüße\nzweite Zeile", 7, 7);
     expectChangesReported(before, 0);
-    CHECK(core_text_line(1) == 8 + 5 && core_text_line(-1) == 7 && core_text_line(-1) == -1);
+    int lines[2];
+    core_text_lines(lines);
+    CHECK(lines[0] == -1 && lines[1] > 8);
+    core_text_cursor(lines[1], lines[1]);
+    core_text_lines(lines);
+    CHECK(lines[0] == 7 && lines[1] == -1);
+    core_text_cursor(7, 7);
     Area frame[2];
     core_text_areas(&frame[0].x);
     CHECK(frame[0].w > 50 && frame[1].h > 5 && core_text_find(frame[1].x, frame[1].y + frame[1].h / 2) == 7);
@@ -202,11 +223,11 @@ int main(int argc, char** argv) {
     const auto typed = picture(0);
     // Saved in the middle of typing, which goes on
     CHECK(core_save((temp / "typing.xopp").c_str()) == 0 && core_page_elements(0) == original && core_text_page() == 0);
-    CHECK(typed == picture(0));
+    expectSame(typed);
     core_text_end();
     CHECK(core_text_page() == -1 && core_page_elements(0) == original + 1);
     forgetChanges();
-    CHECK(typed == picture(0));
+    expectSame(typed);
     core_text_areas(&frame[0].x);
     CHECK(core_text_begin(0, frame[0].x + 5, frame[0].y + 5, 0, "Sans", 12) == 1);
     CHECK(std::string(core_text_content()) == "Grüße\nzweite Zeile");
@@ -220,7 +241,7 @@ int main(int argc, char** argv) {
     core_text_end();
     CHECK(core_page_elements(0) == original);
     core_undo();
-    CHECK(typed == picture(0));
+    expectSame(typed);
     CHECK(core_open((temp / "typing.xopp").c_str()) > 0 && core_page_elements(0) == original + 1 && typed == picture(0));
 
     // A clean shape

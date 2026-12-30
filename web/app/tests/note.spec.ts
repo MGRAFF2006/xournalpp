@@ -56,6 +56,22 @@ test('selects with a lasso, moves, resizes, turns, recolours and deletes', async
   await expect.poll(async () => { const now = (await box.boundingBox())!; return now.height > now.width; }).toBe(true);
   await page.getByRole('button', { name: 'Green' }).click(); await page.getByRole('button', { name: 'Duplicate' }).click(); await page.getByRole('button', { name: 'Delete' }).click(); await expect(box).toBeHidden(); await kept(page);
 });
+test('types a text, changes it and undoes', async ({ page }) => {
+  await open(page); await tool(page, 'Text'); const area = [100, 560, 300, 60] as const, before = await ink(page, ...area);
+  await drag(page, [[120, 590], [120, 590]]); await page.keyboard.type('Größe 12'); await expect.poll(() => ink(page, ...area)).toBeGreaterThan(before + 40); const one = await ink(page, ...area);
+  await page.keyboard.press('Enter'); await page.keyboard.type('zwei'); await page.waitForTimeout(300); await page.keyboard.press('ArrowUp'); await page.keyboard.press('Home'); await page.keyboard.type('Die '); await page.keyboard.press('Escape');
+  await expect(page.locator('.text-frame')).toHaveCount(0); await kept(page); expect(await ink(page, ...area)).toBeGreaterThan(one);
+  // Reload, open it again and look at the whole text
+  await page.reload(); await whole(page); await tool(page, 'Text'); await drag(page, [[130, 580], [130, 580]]); await expect(page.getByLabel('Text on the page')).toHaveValue('Die Größe 12\nzwei');
+  await page.keyboard.press('Control+a'); await page.keyboard.press('Delete'); await tool(page, 'Pen'); await expect.poll(() => ink(page, ...area)).toBe(before);
+  await page.getByRole('button', { name: 'Undo' }).click(); await expect.poll(() => ink(page, ...area)).toBeGreaterThan(one);
+});
+test('keeps a text that is still being typed', async ({ page }) => {
+  await open(page); await tool(page, 'Text'); await drag(page, [[120, 590], [120, 590]]); await page.keyboard.type('unfertig'); await kept(page); await expect(page.locator('.text-frame')).toBeVisible();
+  await page.reload(); await whole(page); await tool(page, 'Text'); await drag(page, [[130, 580], [130, 580]]); await expect(page.getByLabel('Text on the page')).toHaveValue('unfertig');
+  // At once somewhere else: both are kept
+  await drag(page, [[120, 660], [120, 660]]); await page.keyboard.type('zweiter'); await tool(page, 'Select'); await page.keyboard.press('Control+a'); await expect.poll(() => ink(page, 100, 640, 200, 40)).toBeGreaterThan(20);
+});
 test('keeps changes over a reload and saves a copy', async ({ page }) => {
   await open(page); await drag(page, [[110, 580], [390, 600]]); await expect.poll(() => ink(page, ...EMPTY)).toBeGreaterThan(100); await kept(page); const written = await ink(page, ...EMPTY);
   await page.reload(); await whole(page); expect(await ink(page, ...EMPTY)).toBe(written); await expect(page.locator('[data-part=name]')).toHaveText('Things to try.xopp');

@@ -118,7 +118,8 @@ struct Session {
 
     std::unique_ptr<TextSession> text;
     int textPage = -1;
-    int textLinePlace = -1;  ///< Where core_text_line went last
+    int linesOf = -1;                ///< The cursor when core_text_lines was asked
+    std::array<int, 2> lines{-1, -1};  ///< and what it answered
     Range textArea;  ///< as drawn last
 };
 
@@ -725,6 +726,7 @@ const char* core_text_content() { return core_text_page() < 0 ? "" : session->te
 void core_text_set(const char* content, int cursor, int anchor) {
     if (core_text_page() >= 0) {
         session->text->setContent(content);
+        session->linesOf = -1;
         core_text_cursor(cursor, anchor);
         textChanged();
     }
@@ -739,17 +741,31 @@ void core_text_cursor(int cursor, int anchor) {
 
 int core_text_find(double x, double y) { return core_text_page() < 0 ? 0 : session->text->findPlace(x, y); }
 
-int core_text_line(int count) {
+void core_text_lines(int* places) {
     if (core_text_page() < 0) {
-        return -1;
+        places[0] = places[1] = -1;
+        return;
     }
-    // Several steps in a row keep the abscissa of the first one
-    if (session->text->getCursor() != session->textLinePlace) {
-        session->text->rememberLine();
+    auto& text = *session->text;
+    const int cursor = text.getCursor();
+    if (cursor != session->linesOf) {
+        if (session->linesOf >= 0 && cursor == session->lines[0]) {
+            text.moveLines(-1);
+        } else if (session->linesOf >= 0 && cursor == session->lines[1]) {
+            text.moveLines(1);
+        } else {
+            text.rememberLine();
+        }
+        for (const int count: {-1, 1}) {
+            const auto place = text.moveLines(count);
+            session->lines[count < 0 ? 0 : 1] = place.value_or(-1);
+            if (place) {
+                text.moveLines(-count);
+            }
+        }
+        session->linesOf = cursor;
     }
-    const int place = session->text->moveLines(count).value_or(-1);
-    session->textLinePlace = place;
-    return place;
+    std::copy(session->lines.begin(), session->lines.end(), places);
 }
 
 void core_text_areas(double* areas) {
@@ -781,6 +797,7 @@ void core_text_style(uint32_t rgb, double size, int flow) {
     text.setColor(Color(rgb));
     text.setFont(XojFont(text.getFontName(), size));
     text.setFollowPage(flow & 1);
+    session->linesOf = -1;
     text.setFlowAroundDrawings(flow & 2);
     session->text->styleChanged();
     textChanged();
@@ -794,7 +811,7 @@ void core_text_end() {
     // Finishing tells the listeners, which must not find a session any more
     auto text = std::move(session->text);
     session->textPage = -1;
-    session->textLinePlace = -1;
+    session->linesOf = -1;
     if (auto undo = text->finish(*session->doc)) {
         session->undo.addUndoAction(std::move(undo));
     }

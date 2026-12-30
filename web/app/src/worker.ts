@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import type { Area, FromWorker, Operations, Selection, Status, ToWorker, View } from './protocol.ts';
+import type { Area, FromWorker, Operations, Selection, Status, TextState, ToWorker, View } from './protocol.ts';
 
 /** The C++ core, see wasm/core.h. */
 interface Core {
@@ -96,6 +96,19 @@ function selection(): Selection | undefined {
   if (!count) return undefined;
   return memory(32, at => { core._core_selection_area!(at); const [x, y, width, height] = doubles().subarray(at / 8, at / 8 + 4) as unknown as [number, number, number, number], area: Area = { x, y, width, height }; return { count, area, onlyInk: !!core._core_selection_only_ink!() }; });
 }
+/** The core counts bytes of UTF-8, a browser counts UTF-16. */
+let typed = '';
+const encoder = new TextEncoder(), decoder = new TextDecoder();
+const byteAt = (place: number) => encoder.encode(typed.slice(0, place)).length, placeAt = (byte: number) => decoder.decode(encoder.encode(typed).subarray(0, byte)).length;
+function textState(cursor: number): TextState | undefined {
+  if (core._core_text_page!() < 0) return undefined;
+  const flow = core._core_text_flow!();
+  return memory(64, at => {
+    core._core_text_areas!(at); const [x, y, width, height, cx, cy, cw, ch] = doubles().subarray(at / 8, at / 8 + 8) as unknown as [number, number, number, number, number, number, number, number];
+    core._core_text_lines!(at); const [above, below] = [...new Int32Array(shared.buffer, at, 2)].map(place => place < 0 ? undefined : placeAt(place));
+    return { content: typed, cursor, above, below, frame: { x, y, width, height }, caret: { x: cx, y: cy, width: cw, height: ch }, color: core._core_text_color!(), size: core._core_text_size!(), follow: !!(flow & 1), around: !!(flow & 2) };
+  });
+}
 const safe = (name: string) => name.replace(/[/\\\0]/g, '_') || 'note.xopp';
 const read = (path: string) => core.FS.readFile(path).slice().buffer as ArrayBuffer;
 function clear(folder: string) { for (const name of core.FS.readdir(folder)) if (name !== '.' && name !== '..') core.FS.unlink(`${folder}/${name}`); }
@@ -130,6 +143,17 @@ const operations: Operations = {
   remove() { core._core_selection_delete!(); changed = true; },
   duplicate(by) { core._core_selection_duplicate!(by, by); changed = true; return selection(); },
   recolor(color) { core._core_selection_color!(color); changed = true; return selection(); },
+  textBegin(page, x, y, { color, size, follow, around }) {
+    const begun = core.ccall('core_text_begin', 'number', ['number', 'number', 'number', 'number', 'string', 'number'], [page, x, y, color, 'Sans', size]);
+    if (!begun) return undefined;
+    typed = core.UTF8ToString(core._core_text_content!()); if (begun === 2) core._core_text_style!(color, size, (follow ? 1 : 0) | (around ? 2 : 0));
+    const at = core._core_text_find!(x, y); core._core_text_cursor!(at, at); return textState(placeAt(at));
+  },
+  textSet(content, cursor, anchor) { typed = content; core.ccall('core_text_set', null, ['string', 'number', 'number'], [content, byteAt(cursor), byteAt(anchor)]); changed = true; return textState(cursor); },
+  textCursor(cursor, anchor) { core._core_text_cursor!(byteAt(cursor), byteAt(anchor)); return textState(cursor); },
+  textStyle({ color, size, follow, around }, cursor) { core._core_text_style!(color, size, (follow ? 1 : 0) | (around ? 2 : 0)); changed = true; return textState(cursor); },
+  textFind(x, y) { return placeAt(core._core_text_find!(x, y)); },
+  textEnd() { core._core_text_end!(); },
   undo() { core._core_undo!(); changed = true; },
   redo() { core._core_redo!(); changed = true; },
   draft(all) {

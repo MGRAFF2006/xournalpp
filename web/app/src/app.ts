@@ -9,14 +9,15 @@ import type { Selection, Status } from './protocol.ts';
 import { SelectionBox } from './select.ts';
 import type { Rect, Spot } from './select.ts';
 import { PageStrip, pixelScale } from './strip.ts';
+import { Typing } from './text.ts';
 
-type ToolName = 'pen' | 'highlighter' | 'shape' | 'eraser' | 'select' | 'hand';
-const KEYS: Record<string, ToolName> = { p: 'pen', h: 'highlighter', g: 'shape', e: 'eraser', s: 'select', v: 'hand' };
+type ToolName = 'pen' | 'highlighter' | 'shape' | 'eraser' | 'text' | 'select' | 'hand';
+const KEYS: Record<string, ToolName> = { p: 'pen', h: 'highlighter', g: 'shape', e: 'eraser', t: 'text', s: 'select', v: 'hand' };
 /** The sizes and most of the colours of Xournal++ */
 const WIDTHS: Record<'pen' | 'highlighter', Record<string, string>> = { pen: { '0.42': 'Very fine', '0.85': 'Fine', '1.41': 'Medium', '2.26': 'Thick', '5.67': 'Very thick' }, highlighter: { '2.83': 'Fine', '8.5': 'Medium', '19.84': 'Thick' } };
 const COLOURS: Record<'pen' | 'highlighter', Record<string, string>> = { pen: { Black: '#000000', Blue: '#3333cc', Red: '#ff0000', Green: '#008000', Orange: '#ff8000', Purple: '#8000c0', Gray: '#808080' }, highlighter: { Yellow: '#ffff00', Green: '#00ff00', 'Light blue': '#00c0ff', Pink: '#ff80c0', Orange: '#ff8000' } };
-const HINTS: Partial<Record<ToolName, string>> = { select: 'Draw around things, or tap one.', hand: 'Drag to scroll. Two fingers zoom.', shape: 'Draw a line, triangle, rectangle or circle by hand. It becomes even.' };
-const choices = { pen: { color: '#000000', width: 1.41 }, shape: { color: '#000000', width: 1.41 }, highlighter: { color: '#ffff00', width: 8.5 }, eraser: { size: 5, whole: false }, select: { box: false }, finger: false };
+const HINTS: Partial<Record<ToolName, string>> = { select: 'Draw around things, or tap one.', text: 'Tap where to write, or tap a text to change it.', hand: 'Drag to scroll. Two fingers zoom.', shape: 'Draw a line, triangle, rectangle or circle by hand. It becomes even.' };
+const choices = { pen: { color: '#000000', width: 1.41 }, shape: { color: '#000000', width: 1.41 }, highlighter: { color: '#ffff00', width: 8.5 }, eraser: { size: 5, whole: false }, text: { color: '#000000', size: 12, follow: true, around: false }, select: { box: false }, finger: false };
 
 const part = <T extends HTMLElement = HTMLElement>(name: string) => document.querySelector<T>(`[data-part="${name}"]`)!;
 const text = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -69,7 +70,7 @@ function wrote(stroke: Stroke) {
 }
 function contact(kind: Tool, spot: Spot, event: PointerEvent): ContactHandler | undefined {
   if (!open) return undefined;
-  return kind === 'eraser' ? rub(spot) : lasso(spot, event);
+  return kind === 'eraser' ? rub(spot) : tool === 'text' ? write(spot) : lasso(spot, event);
 }
 /** The eraser. Movements that arrive while the core still works on earlier ones are sent together. */
 function rub(from: Spot): ContactHandler {
@@ -95,7 +96,14 @@ function lasso(from: Spot, _: PointerEvent): ContactHandler {
     cancel: () => {},
   };
 }
-async function tap({ x, y }: Spot) { if (open && tool === 'select') choose(await ask(core => core.run('selectAt', open!.page, x, y, 8 / zoom()))); }
+/** Text is typed where the pen or mouse is lifted. In a text that is open already it puts the cursor and selects. */
+function write(from: Spot): ContactHandler {
+  const inside = typing.has(from), { page } = open!; if (inside) void typing.point(from, false);
+  return { move: spot => { if (inside) void typing.point(spot, true); }, end: spot => { if (inside) typing.focus(); else startText(page, spot); }, cancel: () => {} };
+}
+const startText = (page: number, spot: Spot) => { const { color, size, follow, around } = choices.text; typing.begin(page, spot, { color: number(color), size, follow, around }); };
+const typing: Typing = new Typing(stage, { run: (op, ...args) => ask(core => core.run(op, ...args)) as never, changed: () => controls() });
+async function tap({ x, y }: Spot) { if (open && tool === 'text') { if (typing.has({ x, y })) { typing.focus(); await typing.point({ x, y }, false); } else startText(open.page, { x, y }); } else if (open && tool === 'select') choose(await ask(core => core.run('selectAt', open!.page, x, y, 8 / zoom()))); }
 
 // Selection
 
@@ -134,7 +142,7 @@ const placeAt = (x: number, y: number): Spot => { const box = stage.getBoundingC
 /** Makes a page the one that tools work on, without moving anything. */
 function activate(page: number) {
   if (!open || (page === open.page && stage.parentElement === strip.element(page))) return;
-  if (page !== open.page) { void choose(undefined); open.page = page; }
+  if (page !== open.page) { void typing.end(); void choose(undefined); open.page = page; }
   mount(); controls();
 }
 function mount() { const leaf = strip.element(open!.page); if (leaf && stage.parentElement !== leaf) leaf.append(stage); fitAbove(); }
@@ -144,7 +152,7 @@ function fitAbove() {
   if (!size) return;
   if (gesture) { afterGesture ??= () => fitAbove(); return; }
   const now = zoom(); ink.setPage({ index: open!.page, ...size, userUnit: 1, strokes: [] }, [now, 0, 0, now, 0, 0], size.width * now, size.height * now, devicePixelRatio || 1);
-  if (chosen) frame.show(chosen.area, now, chosen.onlyInk, chosen.onlyInk);
+  typing.setZoom(now); if (chosen) frame.show(chosen.area, now, chosen.onlyInk, chosen.onlyInk);
 }
 /** Remembers what is at a place of the window. The function it returns scrolls that to another place. */
 function hold(x: number, y: number): ((x: number, y: number) => void) | undefined {
@@ -173,7 +181,7 @@ function go(page: number) {
 function follow() {
   if (!open || gesture || pinching || frame.dragging || (jumped !== undefined && Math.abs(scroll.scrollTop - jumped) < 2)) return;
   jumped = undefined; const view = scroll.getBoundingClientRect(), page = strip.nearest(view.y + view.height / 2);
-  if (page === undefined || page === open.page) return;
+  if (page === undefined || page === open.page || typing.active) return;
   // A selection stays while some of its page can be seen.
   if (chosen) { const { top, bottom } = stage.getBoundingClientRect(); if (bottom > view.top && top < view.bottom) return; }
   activate(page);
@@ -260,7 +268,7 @@ function history(id: string | undefined) { try { if (id) sessionStorage.setItem(
 /** Stores changes and closes. Asks if they would be lost. */
 async function leave(): Promise<boolean> {
   if (!open) return true;
-  ink.cancel(); frame.cancel(); await store();
+  ink.cancel(); frame.cancel(); await typing.end(); await store();
   if (status.changed && !window.confirm(`Your latest changes could not be kept on this device. ${storeProblem} Close and lose them?`)) return false;
   history(undefined); document.body.append(stage); strip.clear(); open = undefined; chosen = undefined; status = { undo: false, redo: false, changed: false }; document.title = 'Xournal++'; document.body.dataset.view = 'start'; say(); await refreshDrafts(); return true;
 }
@@ -281,7 +289,7 @@ async function store(): Promise<void> {
 const copyName = (name: string) => { const [, base, count] = /^(.*?)(?:-copy(?:-(\d+))?)?$/.exec(name.replace(/\.(xopp|xoj|pdf)$/i, ''))!; return `${base}-copy${/-copy/.test(name) ? `-${Number(count ?? 1) + 1}` : ''}.xopp`; };
 async function saveCopy() {
   if (!open || busy > 3) return;
-  const target = open, bytes = await ask(core => core.run('copy'));
+  await typing.end(); const target = open, bytes = await ask(core => core.run('copy'));
   if (!bytes || open !== target) return;
   const name = copyName(target.name), link = document.createElement('a'), url = URL.createObjectURL(new Blob([bytes], { type: 'application/x-xopp' }));
   link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 60_000); target.name = name; target.uncopied = false; part('name').textContent = name; controls();
@@ -299,20 +307,21 @@ async function refreshDrafts() {
 // Buttons
 
 function setTool(next: ToolName) {
-  if (next !== tool) void choose(undefined);
+  if (next !== tool) { void typing.end(); void choose(undefined); }
   tool = next; const drawing = next === 'pen' || next === 'shape' ? choices[next] : choices.highlighter;
-  ink.setSettings({ tool: next === 'select' ? 'other' : next === 'shape' ? 'pen' : next, color: drawing.color, width: drawing.width, pressure: next === 'pen' }); ink.setFingerDraws(choices.finger); live.dataset.tool = next; controls();
+  ink.setSettings({ tool: next === 'select' || next === 'text' ? 'other' : next === 'shape' ? 'pen' : next, color: drawing.color, width: drawing.width, pressure: next === 'pen' }); ink.setFingerDraws(choices.finger); live.dataset.tool = next; controls();
 }
 let shownColours = '';
 function controls() {
-  const drawing = tool === 'highlighter' ? 'highlighter' : 'pen', style = tool === 'pen' || tool === 'shape' || tool === 'highlighter' ? choices[tool] : undefined;
+  const drawing = tool === 'highlighter' ? 'highlighter' : 'pen', text = typing.current, looks = text ? { ...text, color: `#${text.color.toString(16).padStart(6, '0')}` } : choices.text, style = tool === 'pen' || tool === 'shape' || tool === 'highlighter' ? choices[tool] : tool === 'text' ? { color: looks.color, width: undefined } : undefined;
   for (const button of document.querySelectorAll<HTMLElement>('[data-tool-button]')) button.setAttribute('aria-pressed', String(button.dataset.toolButton === tool));
   for (const element of document.querySelectorAll<HTMLElement>('[data-for]')) element.hidden = !element.dataset.for!.split(' ').some(name => name === tool || (name === 'selection' && !!chosen) || (name === 'style' && (!!style || !!chosen)) || (name === 'hint' && !!HINTS[tool] && !chosen));
   part('hint').textContent = HINTS[tool] ?? '';
   const palette = COLOURS[drawing]; if (shownColours !== drawing) { shownColours = drawing; part('colours').replaceChildren(...Object.entries(palette).map(([name, value]) => { const button = document.createElement('button'); button.title = name; button.setAttribute('aria-label', name); button.dataset.colour = value; button.style.setProperty('--swatch', value); return button; })); const width = part<HTMLSelectElement>('width'); width.replaceChildren(...Object.entries(WIDTHS[drawing]).map(([value, name]) => new Option(name, value))); }
-  if (style) { for (const button of part('colours').children) button.setAttribute('aria-pressed', String((button as HTMLElement).dataset.colour === style.color)); part<HTMLSelectElement>('width').value = String(style.width); part<HTMLInputElement>('colour').value = style.color; }
+  if (style) { for (const button of part('colours').children) button.setAttribute('aria-pressed', String((button as HTMLElement).dataset.colour === style.color)); if (style.width) part<HTMLSelectElement>('width').value = String(style.width); part<HTMLInputElement>('colour').value = style.color; }
   else for (const button of part('colours').children) button.setAttribute('aria-pressed', 'false');
-  part('width').parentElement!.hidden = !style;
+  part('width').parentElement!.hidden = !style?.width;
+  const sizes = part<HTMLSelectElement>('size'), size = String(Math.round(looks.size * 10) / 10); if (![...sizes.options].some(({ value }) => value === size)) sizes.add(new Option(size)); sizes.value = size; part<HTMLInputElement>('follow').checked = looks.follow; part<HTMLInputElement>('around').checked = looks.around;
   part<HTMLSelectElement>('rubber').value = String(choices.eraser.size); part<HTMLSelectElement>('erasing').value = choices.eraser.whole ? 'whole' : 'part'; part<HTMLSelectElement>('way').value = choices.select.box ? 'box' : 'lasso'; part<HTMLInputElement>('finger').checked = choices.finger;
   part('chosen').textContent = chosen ? `${chosen.count} ${chosen.count === 1 ? 'thing' : 'things'}` : '';
   part<HTMLButtonElement>('undo').disabled = !status.undo; part<HTMLButtonElement>('redo').disabled = !status.redo;
@@ -321,11 +330,14 @@ function controls() {
   part('state').textContent = storeProblem ? `Not kept on this device: ${storeProblem}` : !open.uncopied ? 'The opened file is never changed' : status.changed || storing ? 'Keeping your changes…' : 'Kept on this device. Save a copy to use it elsewhere';
   part('state').classList.toggle('failed', !!storeProblem);
 }
+/** The text that is being typed, and those after it, look like this. */
+function restyleText(looks: Partial<typeof choices.text>) { Object.assign(choices.text, looks); remember(); const { color, ...rest } = looks; void typing.restyle(color === undefined ? rest : { ...rest, color: number(color) }); }
 function restyle(color: string) {
+  if (tool === 'text') { restyleText({ color }); return; }
   if (chosen) { void ask(core => core.run('recolor', number(color))).then(now => choose(now)); return; }
   if (tool === 'pen' || tool === 'shape' || tool === 'highlighter') { choices[tool].color = color; remember(); setTool(tool); }
 }
-async function step(op: 'undo' | 'redo') { if (gesture || !status[op]) return; frame.cancel(); chosen = undefined; frame.hide(); await ask(core => core.run(op)); }
+async function step(op: 'undo' | 'redo') { if (gesture) return; await typing.end(); if (!status[op]) return; frame.cancel(); chosen = undefined; frame.hide(); await ask(core => core.run(op)); }
 const removeChosen = () => { if (!chosen) return; chosen = undefined; frame.hide(); void ask(core => core.run('remove')); };
 const on = (name: string, action: () => void) => part(name).addEventListener('click', action);
 for (const button of document.querySelectorAll<HTMLElement>('[data-tool-button]')) button.addEventListener('click', () => setTool(button.dataset.toolButton as ToolName));
@@ -340,6 +352,8 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-sample]
 part('colours').addEventListener('click', event => { const { colour } = (event.target as HTMLElement).dataset; if (colour) restyle(colour); });
 part('colour').addEventListener('change', event => restyle((event.currentTarget as HTMLInputElement).value));
 part('width').addEventListener('change', event => { if (tool === 'pen' || tool === 'shape' || tool === 'highlighter') { choices[tool].width = Number((event.currentTarget as HTMLSelectElement).value); remember(); setTool(tool); } });
+part('size').addEventListener('change', event => restyleText({ size: Number((event.currentTarget as HTMLSelectElement).value) }));
+for (const name of ['follow', 'around'] as const) part(name).addEventListener('change', event => restyleText({ [name]: (event.currentTarget as HTMLInputElement).checked }));
 part('rubber').addEventListener('change', event => { choices.eraser.size = Number((event.currentTarget as HTMLSelectElement).value); remember(); });
 part('erasing').addEventListener('change', event => { choices.eraser.whole = (event.currentTarget as HTMLSelectElement).value === 'whole'; remember(); });
 part('way').addEventListener('change', event => { choices.select.box = (event.currentTarget as HTMLSelectElement).value === 'box'; remember(); });
@@ -353,7 +367,7 @@ window.addEventListener('blur', () => { ink.cancel(); frame.cancel(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') void store(); });
 window.addEventListener('beforeunload', event => { if (open && (status.changed || storing)) { void store(); event.preventDefault(); } });
 window.addEventListener('keydown', event => {
-  if (!open || event.target instanceof HTMLSelectElement || (event.target instanceof HTMLInputElement && event.target.type !== 'checkbox')) return;
+  if (!open || event.isComposing || event.target instanceof HTMLSelectElement || (event.target instanceof HTMLTextAreaElement && !((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's')) || (event.target instanceof HTMLInputElement && event.target.type !== 'checkbox')) return;
   const key = event.key.toLowerCase(), handle = (action: () => void) => { event.preventDefault(); action(); };
   if (key === 'escape') handle(() => { if (gesture || frame.dragging) { ink.cancel(); frame.cancel(); } else void choose(undefined); });
   else if (gesture) event.preventDefault();

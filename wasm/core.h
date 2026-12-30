@@ -77,8 +77,8 @@ const char* core_text_content(void);
 void core_text_set(const char* content, int cursor, int anchor);
 void core_text_cursor(int cursor, int anchor);
 int core_text_find(double x, double y);
-/// The place some lines above or below the cursor, or -1
-int core_text_line(int count);
+/// The places one line above and below the cursor, or -1. Going there again and again keeps to one abscissa.
+void core_text_lines(int* places);
 /// Frame of the text and then the line that is the cursor, each as x, y, width, height
 void core_text_areas(double* areas);
 uint32_t core_text_color(void);
