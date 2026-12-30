@@ -71,6 +71,10 @@ static auto parseDouble(const char*& it, const char* end, double& value) -> bool
         return false;
     }
 
+    if (XmlParserHelper::parseShortDecimal(it, end, value)) {
+        return true;
+    }
+
     try {
         value = XmlParserHelper::parseNumeric<double>(it, end);
         return true;

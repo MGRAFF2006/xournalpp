@@ -11,7 +11,10 @@
 
 #pragma once
 
+#include <array>
 #include <charconv>
+#include <cstddef>
+#include <cstdint>
 #include <istream>
 #include <optional>
 #include <ostream>
@@ -140,6 +143,50 @@ T parseNumeric(const char*& it, const char* end) {
         it = ptr;
     }
     return value;
+}
+
+/**
+ * Parse a plain decimal number such as "-134.03317", the form of nearly all numbers in a document
+ *
+ * Faster than std::from_chars, with the same result: up to 15 digits and the power of ten are both exact as
+ * double, so that the only rounding happens in the division.
+ * @param it  Pointer to the beginning of the string, modified to point to the first unparsed character on success
+ * @param end Pointer to one character past the end of the string
+ * @return False for any other form or a longer number. `it` and `value` are unchanged then: use parseNumeric()
+ */
+inline bool parseShortDecimal(const char*& it, const char* end, double& value) {
+    constexpr std::array<double, 16> POWERS_OF_TEN = {1e0, 1e1, 1e2,  1e3,  1e4,  1e5,  1e6,  1e7,
+                                                      1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15};
+    const char* p = it;
+    const bool negative = p != end && *p == '-';
+    if (negative) {
+        ++p;
+    }
+
+    uint64_t digits = 0;
+    const auto readDigits = [&]() {
+        const char* begin = p;
+        for (; p != end && *p >= '0' && *p <= '9'; ++p) {
+            digits = 10 * digits + static_cast<uint64_t>(*p - '0');
+        }
+        return static_cast<size_t>(p - begin);
+    };
+    const size_t integral = readDigits();
+    size_t fractional = 0;
+    if (p != end && *p == '.') {
+        ++p;
+        fractional = readDigits();
+    }
+    if (integral == 0 || integral + fractional > 15 || (p != end && *p != ' ')) {
+        return false;
+    }
+
+    value = static_cast<double>(digits) / POWERS_OF_TEN[fractional];
+    if (negative) {
+        value = -value;
+    }
+    it = p;
+    return true;
 }
 
 namespace detail {
