@@ -8,6 +8,7 @@
 #include "control/jobs/AutosaveJob.h"
 #include "control/layer/LayerController.h"
 #include "control/tools/TextEditor.h"
+#include "control/xojfile/LoadHandler.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
 #include "gui/PageView.h"
@@ -244,6 +245,20 @@ class AutosaveMeetsChanges: public PageViewTest {
         undo->redo();
         EXPECT_TRUE(undo->isChangedAutosave()) << "the drawing is in no file";
 
+        // The same after the drawing was in a file, which the one without it replaces
+        job = new AutosaveJob(control);
+        job->execute();
+        settle();
+        job->unref();
+        ASSERT_FALSE(undo->isChangedAutosave());
+        undo->undo();
+        job = new AutosaveJob(control);
+        job->execute();
+        undo->redo();
+        settle();
+        job->unref();
+        EXPECT_TRUE(undo->isChangedAutosave()) << "the drawing is in no file any more";
+
         // Closed before the job is done
         fs::remove(file);
         job = new AutosaveJob(control);
@@ -257,3 +272,31 @@ class AutosaveMeetsChanges: public PageViewTest {
     }
 };
 TEST_F(AutosaveMeetsChanges, NeverTakesThemForSaved) {}
+
+class AutosaveWithPicture: public PageViewTest {
+    void check() override {
+        const auto folder = Util::getTmpDirSubfolder("autosave-test");
+        const auto file = folder / ".picture.autosave.xopp";
+        BackgroundImage picture;
+        picture.loadFile(fs::path(GET_TESTFILE(u8"images/r90.jpg")), nullptr);
+        ASSERT_FALSE(picture.isEmpty());
+        picture.setAttach(true);
+        page->setBackgroundImage(picture);
+        page->setBackgroundType(PageType(PageTypeFormat::Image));
+        control->getDocument()->setFilepath(folder / "picture.xopp");
+
+        auto* job = new AutosaveJob(control);
+        job->execute();
+        settle();
+        job->unref();
+        ASSERT_TRUE(fs::exists(file));
+        EXPECT_TRUE(AutosaveJob::attachments(file.string() + "~").empty());
+        LoadHandler loader;
+        const auto loaded = loader.loadDocument(file);
+        EXPECT_NE(loaded->getPage(0)->getBackgroundImage().getPixbuf(), nullptr);
+        control->deleteLastAutosaveFile();
+        EXPECT_FALSE(fs::exists(file));
+        EXPECT_TRUE(AutosaveJob::attachments(file).empty());
+    }
+};
+TEST_F(AutosaveWithPicture, CanBeOpened) {}

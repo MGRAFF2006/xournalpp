@@ -13,6 +13,8 @@
 
 #include <cstddef>  // for size_t
 #include <string>   // for string
+#include <utility>  // for pair
+#include <vector>   // for vector
 
 #include "Job.h"  // for Job, JobType
 #include "filesystem.h"  // for path
@@ -33,6 +35,9 @@ public:
     void afterRun() override;
     /// Instead of afterRun(), if there is no time for it any more
     void discard();
+
+    /// The files written beside a note, such as pictures behind pages, each with its name after that of the note
+    static auto attachments(const fs::path& note) -> std::vector<std::pair<fs::path, std::string>>;
 
     JobType getType() override;
 

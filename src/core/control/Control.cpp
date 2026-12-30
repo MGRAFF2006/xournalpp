@@ -254,6 +254,9 @@ void Control::deleteLastAutosaveFile() {
     try {
         if (fs::exists(this->lastAutosaveFilename)) {
             fs::remove(this->lastAutosaveFilename);
+            for (const auto& [file, name]: AutosaveJob::attachments(this->lastAutosaveFilename)) {
+                fs::remove(file);
+            }
         }
     } catch (const fs::filesystem_error& e) {
         auto fmtstr = FS(_F("Could not remove old autosave file \"{1}\": {2}") % this->lastAutosaveFilename.u8string() %

@@ -24,10 +24,25 @@ AutosaveJob::AutosaveJob(Control* control):
 
 AutosaveJob::~AutosaveJob() = default;
 
+auto AutosaveJob::attachments(const fs::path& note) -> std::vector<std::pair<fs::path, std::string>> {
+    const std::string prefix = note.filename().string() + ".";
+    std::vector<std::pair<fs::path, std::string>> res;
+    std::error_code failed;
+    for (fs::directory_iterator it(note.parent_path(), failed), end; !failed && it != end; it.increment(failed)) {
+        if (const auto name = it->path().filename().string(); name.starts_with(prefix)) {
+            res.emplace_back(it->path(), name.substr(prefix.size()));
+        }
+    }
+    return res;
+}
+
 void AutosaveJob::discard() {
     std::error_code ignored;
     if (!this->written.empty()) {
         fs::remove(this->written, ignored);
+        for (const auto& [file, name]: attachments(this->written)) {
+            fs::remove(file, ignored);
+        }
     }
 }
 
@@ -48,12 +63,20 @@ void AutosaveJob::afterRun() {
             return;
         }
         std::error_code failed;
-        fs::rename(this->written, this->target, failed);  // Replaces the one before in one go
+        for (const auto& [file, name]: attachments(this->written)) {
+            fs::rename(file, fs::path(this->target) += "." + name, failed);
+            if (failed) {
+                break;
+            }
+        }
+        if (!failed) {
+            fs::rename(this->written, this->target, failed);  // Replaces the one before in one go
+        }
         if (!failed) {
             control->setLastAutosaveFile(this->target);
-            if (now.steps == this->position.steps) {
-                undoRedo->documentAutosaved(now.revision);
-            }  // Otherwise the file may contain some of the changes since. Save again next time.
+            // The file may contain some of the changes since. Then it stands for no revision, so save again next time.
+            undoRedo->documentAutosaved(now.steps == this->position.steps ? now.revision :
+                                                                            UndoRedoHandler::UNKNOWN_REVISION);
             return;
         }
         this->error = FS(_F("Could not rename autosave file from \"{1}\" to \"{2}\": {3}") % this->written.u8string() %
@@ -70,6 +93,12 @@ void AutosaveJob::run() {
     Document* doc = control->getDocument();
 
     doc->lock_shared();
+    // Closing a document changes this first and then waits for running jobs
+    if (control->getUndoRedoHandler()->getDocumentId() != this->position.document) {
+        doc->unlock_shared();
+        callAfterRun();
+        return;
+    }
     auto filepath = doc->getFilepath();
 
     if (filepath.empty()) {

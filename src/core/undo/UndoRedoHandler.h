@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <atomic>   // for atomic
 #include <cstdint>  // for uint64_t
 #include <string>  // for string
 #include <vector>  // for vector
@@ -58,6 +59,9 @@ public:
         uint64_t steps;     ///< Grows with every change, undo and redo
     };
     Position getPosition() const { return {document, currentRevision(), steps}; }
+    /// Position::document, also for other threads
+    uint64_t getDocumentId() const { return document; }
+    static constexpr uint64_t UNKNOWN_REVISION = 0;
     void documentAutosaved(uint64_t revision);
     void documentSaved();
 
@@ -93,7 +97,7 @@ private:
     uint64_t oldestRevision = 1;  ///< With everything undone that can be undone
     uint64_t savedRevision = 1;
     uint64_t autosavedRevision = 1;
-    uint64_t document = 0;
+    std::atomic<uint64_t> document = 0;
     uint64_t steps = 0;
 
     std::vector<UndoRedoListener*> listener;
