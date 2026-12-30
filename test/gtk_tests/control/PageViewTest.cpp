@@ -225,3 +225,35 @@ class AutosaveWithTakenElements: public PageViewTest {
     }
 };
 TEST_F(AutosaveWithTakenElements, KeepsTheOldFile) {}
+
+class AutosaveMeetsChanges: public PageViewTest {
+    void check() override {
+        const auto folder = Util::getTmpDirSubfolder("autosave-test");
+        const auto file = folder / ".changing.autosave.xopp";
+        fs::remove(file);
+        control->getDocument()->setFilepath(folder / "changing.xopp");
+        auto* undo = control->getUndoRedoHandler();
+        undo->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, addDrawing(layer, 100, 300)));
+
+        // The file is written without the drawing, which then comes back
+        auto* job = new AutosaveJob(control);
+        undo->undo();
+        job->execute();
+        settle();
+        job->unref();
+        undo->redo();
+        EXPECT_TRUE(undo->isChangedAutosave()) << "the drawing is in no file";
+
+        // Closed before the job is done
+        fs::remove(file);
+        job = new AutosaveJob(control);
+        job->execute();
+        control->close([](bool) {}, true, false, true);
+        settle();
+        job->unref();
+        EXPECT_FALSE(fs::exists(file));
+        EXPECT_FALSE(fs::exists(file.string() + "~"));
+        EXPECT_FALSE(undo->isChangedAutosave());
+    }
+};
+TEST_F(AutosaveMeetsChanges, NeverTakesThemForSaved) {}

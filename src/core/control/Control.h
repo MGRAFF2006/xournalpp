@@ -40,6 +40,7 @@
 class LoadHandler;
 class GeometryToolController;
 class AudioController;
+class AutosaveJob;
 class FullscreenHandler;
 class Sidebar;
 class GladeSearchpath;
@@ -297,6 +298,7 @@ public:
     void unblock();
 
     void setLastAutosaveFile(fs::path newAutosaveFile);
+    void autosaveFinished();
     void deleteLastAutosaveFile();
 
     void addChangedDocumentListener(DocumentListener* dl);
@@ -522,6 +524,7 @@ private:
      * The autosave handler ID
      */
     guint autosaveTimeout = 0;
+    AutosaveJob* autosave = nullptr;  ///< The one under way. Two would use the same files.
     fs::path lastAutosaveFilename;
 
     XournalScheduler* scheduler;

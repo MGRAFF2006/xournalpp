@@ -19,39 +19,47 @@
 
 AutosaveJob::AutosaveJob(Control* control):
         control(control),
-        state(control->getUndoRedoHandler()->getState()),
+        position(control->getUndoRedoHandler()->getPosition()),
         takenBefore(control->getWindow()->getXournal()->getTakenCount()) {}
 
 AutosaveJob::~AutosaveJob() = default;
 
-void AutosaveJob::afterRun() {
-    const auto* xournal = control->getWindow()->getXournal();
-    if (this->error.empty() && (xournal->holdsElements() || xournal->getTakenCount() != this->takenBefore)) {
-        // Some elements were in no layer and may be missing in this file. The one before has them. Try again next time.
-        std::error_code ignored;
+void AutosaveJob::discard() {
+    std::error_code ignored;
+    if (!this->written.empty()) {
         fs::remove(this->written, ignored);
+    }
+}
+
+void AutosaveJob::afterRun() {
+    control->autosaveFinished();
+    auto* undoRedo = control->getUndoRedoHandler();
+    const auto* xournal = control->getWindow()->getXournal();
+    const auto now = undoRedo->getPosition();
+    if (now.document != this->position.document) {
+        // It was closed meanwhile
+        discard();
         return;
     }
     if (this->error.empty()) {
-        try {
-            if (fs::exists(this->target)) {
-                fs::path swaptmpfile = this->target;
-                swaptmpfile += u8".swap";
-                Util::safeRenameFile(this->target, swaptmpfile);
-                Util::safeRenameFile(this->written, this->target);
-                // All went well, we can delete the old autosave file
-                fs::remove(swaptmpfile);
-            } else {
-                Util::safeRenameFile(this->written, this->target);
-            }
-            control->setLastAutosaveFile(this->target);
-            control->getUndoRedoHandler()->documentAutosaved(this->state);
+        if (xournal->holdsElements() || xournal->getTakenCount() != this->takenBefore) {
+            // Some elements were in no layer and may be missing in this file. The one before has them. Try again next time.
+            discard();
             return;
-        } catch (const fs::filesystem_error& e) {
-            auto fmtstr = _F("Could not rename autosave file from \"{1}\" to \"{2}\": {3}");
-            this->error = FS(fmtstr % this->written.u8string() % this->target.u8string() % e.what());
         }
+        std::error_code failed;
+        fs::rename(this->written, this->target, failed);  // Replaces the one before in one go
+        if (!failed) {
+            control->setLastAutosaveFile(this->target);
+            if (now.steps == this->position.steps) {
+                undoRedo->documentAutosaved(now.revision);
+            }  // Otherwise the file may contain some of the changes since. Save again next time.
+            return;
+        }
+        this->error = FS(_F("Could not rename autosave file from \"{1}\" to \"{2}\": {3}") % this->written.u8string() %
+                         this->target.u8string() % failed.message());
     }
+    discard();
     std::string msg = FS(_F("Error while autosaving: {1}") % this->error);
     XojMsgBox::showErrorToUser(control->getGtkWindow(), msg);
 }

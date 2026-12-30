@@ -16,9 +16,9 @@
 
 #include "Job.h"  // for Job, JobType
 #include "filesystem.h"  // for path
+#include "undo/UndoRedoHandler.h"  // for UndoRedoHandler
 
 class Control;
-class UndoAction;
 
 class AutosaveJob: public Job {
 public:
@@ -31,6 +31,8 @@ protected:
 public:
     void run() override;
     void afterRun() override;
+    /// Instead of afterRun(), if there is no time for it any more
+    void discard();
 
     JobType getType() override;
 
@@ -38,8 +40,9 @@ private:
     Control* control = nullptr;
     std::string error;
 
-    const UndoAction* state;  ///< The last change when the job was created
-    size_t takenBefore;       ///< See XournalView::getTakenCount()
+    // When the job was created
+    UndoRedoHandler::Position position;
+    size_t takenBefore;  ///< See XournalView::getTakenCount()
     fs::path target;
     fs::path written;
 };

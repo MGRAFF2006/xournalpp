@@ -183,6 +183,11 @@ Control::~Control() {
 
     deleteLastAutosaveFile();
     this->scheduler->stop();
+    if (this->autosave) {
+        this->autosave->discard();
+        this->autosave->deleteJob();
+        autosaveFinished();
+    }
     this->changedPages.clear();  // can be removed, will be done by implicit destructor
 
     delete this->pluginController;
@@ -237,6 +242,12 @@ void Control::setLastAutosaveFile(fs::path newAutosaveFile) {
         Util::execInUiThread([fmtstr, win = getGtkWindow()]() { XojMsgBox::showErrorToUser(win, fmtstr); });
     }
     this->lastAutosaveFilename = std::move(newAutosaveFile);
+}
+
+void Control::autosaveFinished() {
+    if (auto* job = std::exchange(this->autosave, nullptr)) {
+        job->unref();
+    }
 }
 
 void Control::deleteLastAutosaveFile() {
@@ -344,13 +355,15 @@ auto Control::autosaveCallback(Control* control) -> bool {
         // do nothing, nothing changed
         return true;
     }
+    if (control->autosave) {
+        return true;
+    }
     if (control->win->getXournal()->holdsElements()) {
         // They would be missing in the file. The one before has them, so keep it until next time.
         return true;
     }
-    auto* job = new AutosaveJob(control);
-    control->scheduler->addJob(job, JOB_PRIORITY_NONE);
-    job->unref();
+    control->autosave = new AutosaveJob(control);
+    control->scheduler->addJob(control->autosave, JOB_PRIORITY_NONE);
 
     return true;
 }
