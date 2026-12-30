@@ -12,10 +12,9 @@ if [ ! -e "$fonts/DejaVuSans.ttf" ]; then
         tar xj -C "$fonts" --strip-components=2 --wildcards '*/ttf/DejaVuSans.ttf' '*/ttf/DejaVuSans-Bold.ttf' \
             '*/ttf/DejaVuSerif.ttf' '*/ttf/DejaVuSansMono.ttf'
 fi
-export PKG_CONFIG_LIBDIR=$work/prefix/lib/pkgconfig EM_PKG_CONFIG_PATH=$work/prefix/lib/pkgconfig
-emcmake cmake -S "$here" -B "$work/core" -G Ninja -DCMAKE_BUILD_TYPE=Release -DFONT_DIR="$fonts" \
+PKG_CONFIG=$work/pkg-config emcmake cmake -S "$here" -B "$work/core" -G Ninja -DCMAKE_BUILD_TYPE=Release -DFONT_DIR="$fonts" \
     -DCMAKE_FIND_ROOT_PATH="$work/prefix"
-cmake --build "$work/core"
+cmake --build "$work/core" -- -k 0
 mkdir -p "$work/web"
 cp "$work"/core/xournalpp-core.* "$here/index.html" "$work/web/"
 ls -l "$work/web"

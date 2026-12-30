@@ -14,6 +14,9 @@ flags="-O3 -pthread -fwasm-exceptions -msimd128 -DWASM_SIMD_COMPAT_SLOW"
 export CFLAGS=$flags CXXFLAGS=$flags LDFLAGS="-pthread -fwasm-exceptions -L$prefix/lib"
 export CPATH=$prefix/include
 export PKG_CONFIG_LIBDIR=$prefix/lib/pkgconfig EM_PKG_CONFIG_PATH=$prefix/lib/pkgconfig
+# Emscripten's CMake files replace these variables, so CMake gets a pkg-config that sets them itself
+printf '#!/bin/sh\nPKG_CONFIG_LIBDIR=%s exec pkg-config "$@"\n' "$prefix/lib/pkgconfig" > "$work/pkg-config"
+chmod +x "$work/pkg-config"
 export MAKEFLAGS=-j${JOBS:-$(nproc)}
 chost=wasm32-unknown-linux
 
@@ -35,7 +38,7 @@ with_meson() {
     meson install -C _build
 }
 with_cmake() {
-    emcmake cmake -S . -B _build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" \
+    PKG_CONFIG=$work/pkg-config emcmake cmake -S . -B _build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" \
         -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_FIND_ROOT_PATH="$prefix" -DBUILD_SHARED_LIBS=OFF "$@"
     cmake --build _build
     cmake --install _build
@@ -135,13 +138,20 @@ if lib zip https://github.com/nih-at/libzip/releases/download/v1.11.4/libzip-1.1
         -DBUILD_EXAMPLES=OFF -DBUILD_DOC=OFF
     built zip
 fi
+if lib openjpeg https://github.com/uclouvain/openjpeg/archive/refs/tags/v2.5.3.tar.gz; then
+    with_cmake -DBUILD_CODEC=OFF -DBUILD_TESTING=OFF
+    built openjpeg
+fi
 if lib poppler https://poppler.freedesktop.org/poppler-26.11.0.tar.xz; then
-    # Pictures in JPEG 2000 and colour profiles are left out of this test build.
+    # Fixed the same way after 26.12: LLVM's library needs the whole class when it is passed by value
+    sed -i 's|explicit Object(std::unique_ptr<Array> arrayA)|explicit Object(std::unique_ptr<Array> \&\&arrayA)|' poppler/Object.h
+    # Colour profiles are left out of this test build.
     with_cmake -DENABLE_GLIB=ON -DENABLE_CPP=OFF -DENABLE_QT5=OFF -DENABLE_QT6=OFF -DENABLE_UTILS=OFF -DENABLE_BOOST=OFF \
-        -DENABLE_LIBOPENJPEG=none -DENABLE_LCMS=OFF -DENABLE_LIBTIFF=OFF -DENABLE_NSS3=OFF -DENABLE_GPGME=OFF \
+        -DENABLE_LIBOPENJPEG=ON -DENABLE_BROTLI=OFF -DENABLE_HARFBUZZ=OFF -DENABLE_LCMS=OFF -DENABLE_LIBTIFF=OFF -DENABLE_NSS3=OFF -DENABLE_GPGME=OFF \
         -DENABLE_LIBCURL=OFF -DENABLE_GOBJECT_INTROSPECTION=OFF -DENABLE_GTK_DOC=OFF -DBUILD_GTK_TESTS=OFF \
         -DBUILD_QT5_TESTS=OFF -DBUILD_QT6_TESTS=OFF -DBUILD_CPP_TESTS=OFF -DBUILD_MANUAL_TESTS=OFF \
         -DRUN_GPERF_IF_PRESENT=OFF -DINSTALL_GLIB_DEMO=OFF
+    test -e "$prefix/lib/libpoppler-glib.a" # It is left out without an error if GLib is not found
     built poppler
 fi
 echo "all libraries are in $prefix"

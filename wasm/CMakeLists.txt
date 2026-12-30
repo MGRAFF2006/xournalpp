@@ -32,7 +32,7 @@ add_library(core STATIC ${sources} core.cpp shim/shim.cpp)
 # The stand-ins come first, so that they win over the headers of the desktop application
 target_include_directories(core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/shim ${CMAKE_CURRENT_BINARY_DIR}/generated ${root}/src
         ${root}/src/core ${root}/src/util/include ${root}/src/util ${DEPS_INCLUDE_DIRS})
-target_compile_options(core PUBLIC -Wno-deprecated-declarations)
+target_compile_options(core PUBLIC -Wno-deprecated-declarations "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/shim/std.h")
 
 add_executable(core-bench bench.cpp)
 if (EMSCRIPTEN)
