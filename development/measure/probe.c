@@ -26,13 +26,13 @@ static void next(void) { phase++; step = 0; n = en = 0; phase_end = now(CLOCK_MO
 static void settle(const char* what) { // waits until nothing is drawn any more
   double t = now(CLOCK_MONOTONIC); static double cpu; static double last_busy; double c = now(CLOCK_PROCESS_CPUTIME_ID);
   if (step++ == 0) { cpu = c; last_busy = t; } if (c - cpu > 2.5) last_busy = t; cpu = c;
-  if (t - last_busy > 1200 || step > 3000) { printf("RESULT %-7s ready after %.0f ms, process cpu %.0f ms\n", what, last_busy - phase_end, c - cpu_end); fflush(stdout); next(); } }
+  if (t - last_busy > 1200 || step > 3000) { printf("RESULT %-7s visible part final after %.0f ms, all work done after %.0f ms, process cpu %.0f ms\n", what, last_paint > phase_end ? last_paint - phase_end : 0, last_busy - phase_end, c - cpu_end); fflush(stdout); next(); } }
 static gboolean tick(gpointer d) {
   static double y0, px, py;
   switch (phase) {
     case 0: settle("open"); break;
     case 1: if (!armed) fn = 0; armed = 1; if (step == 0) y0 = gtk_adjustment_get_value(vadj); if (step < 150) gtk_adjustment_set_value(vadj, y0 + 45 * ++step); else { report("scroll"); next(); } break;
-    case 2: settle("scroll-rest"); break;
+    case 2: settle("scrolled"); break;
     case 3: if (step == 0) { pinch(GDK_TOUCHPAD_GESTURE_PHASE_BEGIN, 1); } if (step < 60) { step++; pinch(GDK_TOUCHPAD_GESTURE_PHASE_UPDATE, 1 + step / 60.); } else { pinch(GDK_TOUCHPAD_GESTURE_PHASE_END, 2); report("zoom-in"); next(); } break;
     case 4: settle("sharp"); break;
     case 5: if (step == 0) { pinch(GDK_TOUCHPAD_GESTURE_PHASE_BEGIN, 1); } if (step < 60) { step++; pinch(GDK_TOUCHPAD_GESTURE_PHASE_UPDATE, 1 - step / 110.); } else { pinch(GDK_TOUCHPAD_GESTURE_PHASE_END, 1 - 60 / 110.); report("zoom-out"); next(); } break;
