@@ -16,4 +16,4 @@ Left out: the PDF outline, audio, LaTeX, selections, the text editor, PDF export
         -v "$PWD:/src" -v WORKDIR:/work xournalpp-wasm /src/wasm/build-wasm.sh /work
 
 `WORKDIR/web` then holds the test page. It needs the headers `Cross-Origin-Opener-Policy: same-origin` and
-`Cross-Origin-Embedder-Policy: require-corp`, because Pango looks up fonts on a second thread.
+`Cross-Origin-Embedder-Policy: require-corp`, because ink is drawn by several threads.

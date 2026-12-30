@@ -9,7 +9,7 @@ work=$(mkdir -p -- "$1" && cd -- "$1" && pwd)
 prefix=$work/prefix
 mkdir -p "$prefix/done" "$work/src"
 
-# Pango looks up fonts on a second thread, hence -pthread.
+# Long pages of ink are drawn by several threads, hence -pthread.
 flags="-O3 -pthread -fwasm-exceptions -msimd128 -DWASM_SIMD_COMPAT_SLOW"
 export CFLAGS=$flags CXXFLAGS=$flags LDFLAGS="-pthread -fwasm-exceptions -L$prefix/lib"
 export CPATH=$prefix/include
@@ -118,6 +118,12 @@ if lib pango https://download.gnome.org/sources/pango/1.56/pango-1.56.4.tar.xz; 
     sed -i -E "/subdir\('(tests|utils|tools|examples)'\)/d" meson.build
     # Newer fontconfig no longer brings this header along
     sed -i 's|#include <hb-ft.h>|&\n#include <fontconfig/fcfreetype.h>|' pango/pangofc-fontmap.c
+    # Look up fonts at once instead of on a second thread, which would need files from the first one while that waits
+    # for it. Now and then both waited forever.
+    sed -i -E -e 's/g_async_queue_push \(.*(thread_data_new \(FC_MATCH, pats\))\);/match_in_thread (\1);/' \
+        -e 's/g_async_queue_push \(.*(thread_data_new \(FC_SORT, pats\))\);/sort_in_thread (\1);/' \
+        -e '/g_async_queue_push \(.*FC_(INIT|END)/d' -e '/g_thread_new \("\[pango\] fontconfig"/d' -e '/g_thread_unref \(thread\)/d' \
+        -e 's/fc_initialized = DEFAULT_CONFIG_INITIALIZING;/FcInit (); fc_initialized = DEFAULT_CONFIG_INITIALIZED;/' pango/pangofc-fontmap.c
     with_meson -Dintrospection=disabled -Dfontconfig=enabled -Dfreetype=enabled -Dcairo=enabled -Dbuild-testsuite=false \
         -Dbuild-examples=false -Dman-pages=false -Ddocumentation=false
     built pango

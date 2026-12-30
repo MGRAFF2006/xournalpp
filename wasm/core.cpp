@@ -240,7 +240,12 @@ int core_open(const char* path) {
             }
         } else {
             LoadHandler loader;
-            doc = loader.loadDocument(file);
+            // The loader's document belongs to the loader, so the pages move to one that stays
+            const auto loaded = loader.loadDocument(file);
+            doc = std::make_unique<Document>(&documentHandler());
+            doc->lock();  // assigning expects it
+            *doc = *loaded;
+            doc->unlock();
             missingPdf = loader.isAttachedPdfMissing() ? file.filename().string() + ".bg.pdf" :
                                                          loader.getMissingPdfFilename().string();
         }
