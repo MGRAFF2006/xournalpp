@@ -100,8 +100,6 @@ public:
 
     GtkTreeModel* getContentsModel() const;
 
-    void setCreateBackupOnSave(bool backup);
-    bool shouldCreateBackupOnSave() const;
 
     void clearDocument(bool destroy = false);
 
@@ -174,11 +172,6 @@ private:
      * The bookmark contents model
      */
     xoj::util::GObjectSPtr<GtkTreeModel> contentsModel;
-
-    /**
-     *  create a backup before save
-     */
-    bool createBackupOnSave = false;
 
     /**
      * The preview for the file

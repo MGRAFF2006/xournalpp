@@ -167,6 +167,36 @@ TEST_F(AttachedPdfTest, FailedSavesLeaveTheOldNoteWithItsPdf) {
 }
 #endif
 
+TEST_F(AttachedPdfTest, WritesExactlyTheSamePdf) {
+    const auto source = makePdf("two.pdf", 2);
+    auto doc = annotate(source);
+    ASSERT_EQ(save(*doc, folder / "note.xopp"), "");
+    EXPECT_EQ(content(folder / "note.xopp.bg.pdf"), content(source));
+}
+
+TEST_F(AttachedPdfTest, AnUnusableAttachmentPathLeavesTheOldNote) {
+    auto two = annotate(makePdf("two.pdf", 2)), three = annotate(makePdf("three.pdf", 3));
+    const auto note = folder / "note.xopp";
+    two->setPdfAttributes(folder / "two.pdf", false);  // linked
+    ASSERT_EQ(save(*two, note), "");
+    fs::create_directory(folder / "note.xopp.bg.pdf");
+    EXPECT_NE(save(*three, note), "");
+    EXPECT_EQ(load(note), Pages(2, 2));
+}
+
+TEST_F(AttachedPdfTest, AMissingPdfStaysMissingUnderAnotherName) {
+    auto two = annotate(makePdf("two.pdf", 2)), three = annotate(makePdf("three.pdf", 3));
+    const auto note = folder / "note.xopp", other = folder / "other.xopp";
+    ASSERT_EQ(save(*two, note), "");
+    ASSERT_EQ(save(*three, other), "");
+    fs::remove(folder / "note.xopp.bg.pdf");
+    LoadHandler loader;
+    const auto missing = loader.loadDocument(note);
+    EXPECT_EQ(save(*missing, other), "");
+    EXPECT_EQ(load(other), Pages(2, 0));
+    EXPECT_EQ(content(folder / "other.xopp.bg.pdf.old~"), content(folder / "three.pdf"));
+}
+
 TEST_F(AttachedPdfTest, RecoveryRefersToThePdfOnDisk) {
     auto two = annotate(makePdf("two.pdf", 2)), three = annotate(makePdf("three.pdf", 3));
     const auto recovery = folder / "recovery.xopp";

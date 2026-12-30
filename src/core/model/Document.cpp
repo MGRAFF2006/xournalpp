@@ -480,7 +480,6 @@ auto Document::operator=(const Document& doc) -> Document& {
     this->pdfDocument = doc.pdfDocument;
 
     this->password = doc.password;
-    this->createBackupOnSave = doc.createBackupOnSave;
     this->pdfFilepath = doc.pdfFilepath;
     this->filepath = doc.filepath;
     this->pages = doc.pages;
@@ -502,7 +501,3 @@ auto Document::operator=(const Document& doc) -> Document& {
     }
     return *this;
 }
-
-void Document::setCreateBackupOnSave(bool backup) { this->createBackupOnSave = backup; }
-
-auto Document::shouldCreateBackupOnSave() const -> bool { return this->createBackupOnSave; }

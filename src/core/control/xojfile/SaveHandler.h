@@ -21,6 +21,8 @@
 #include "model/PageRef.h"          // for PageRef
 #include "util/Color.h"             // for Color
 
+#include "util/FileReplacement.h"
+
 #include "filesystem.h"  // for path
 
 class XmlPointNode;
@@ -46,14 +48,14 @@ public:
     const std::vector<fs::path>& getAttachments() const { return attachments; }
     /// Prepare an XML tree corresponding to the document - Needs read-only access to the Document
     void prepareSave(const Document* doc, const fs::path& target);
-    /// Writes the XML to the given path. Does not access the Document instance
-    void saveTo(const fs::path& filepath, ProgressListener* listener = nullptr);
     /**
-     * Writes the XML to the given stream. Does not access the Document instance with the following exception:
-     * attached background images are written to disk. This is safe as long as we do not modify the background images
-     * anywhere
+     * Writes the XML to the given path, together with what lies beside it. Does not access the Document instance with
+     * the exception of attached background images. This is safe as long as we do not modify them anywhere.
+     * After an error, the files that were there before are unchanged.
      */
-    void saveTo(OutputStream* out, const fs::path& filepath, ProgressListener* listener = nullptr);
+    void saveTo(const fs::path& filepath, ProgressListener* listener = nullptr);
+    /// Writes only the XML
+    void saveTo(OutputStream* out, ProgressListener* listener = nullptr);
     /// Update document information. Requires write access to the Document.
     void updateDocumentInfo(Document* doc);
 
@@ -74,8 +76,7 @@ protected:
 
     void addError(std::string message);
     void stagePdf(const Document& doc, const fs::path& filepath);
-    /// Puts the PDF in its place, or removes it after an error
-    void publishPdf();
+    void writeImages(const fs::path& filepath);
     virtual void writeHeader();
     /// Called once all pages are visited
     virtual void writeFileVersion();
@@ -100,5 +101,5 @@ protected:
     std::vector<fs::path> attachments;
     bool forRecovery;
     fs::path pdfFilepath;  ///< Where a new attached PDF belongs
-    std::optional<fs::path> stagedPdf;  ///< and where it waits until the note itself is written
+    FileReplacement files;
 };

@@ -2231,9 +2231,7 @@ void Control::saveImpl(bool saveAs, std::function<void(bool)> callback) {
     };
 
     if (saveAs || filepath.empty()) {
-        // No need to backup the old saved file, as there is none
         this->doc->lock_shared();
-        this->doc->setCreateBackupOnSave(false);
         auto suggestedPath = this->doc->createSaveFoldername(this->settings->getLastSavePath());
         suggestedPath /= this->doc->createSaveFilename(Document::XOPP, this->settings->getDefaultSaveName());
         this->doc->unlock_shared();

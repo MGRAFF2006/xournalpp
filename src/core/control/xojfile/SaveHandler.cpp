@@ -51,12 +51,7 @@ SaveHandler::SaveHandler(bool forRecovery): forRecovery(forRecovery) {
     this->attachBgId = 1;
 }
 
-SaveHandler::~SaveHandler() {
-    if (this->stagedPdf) {
-        std::error_code ignored;
-        fs::remove(*this->stagedPdf, ignored);
-    }
-}
+SaveHandler::~SaveHandler() = default;
 
 void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
     if (this->root) {
@@ -343,44 +338,29 @@ void SaveHandler::addError(std::string message) {
 void SaveHandler::stagePdf(const Document& doc, const fs::path& filepath) {
     this->attachments.push_back(filepath);
     std::error_code ignored;
-    if (doc.getPdfPageCount() == 0 || fs::equivalent(doc.getPdfFilepath(), filepath, ignored) ||
+    if (fs::equivalent(doc.getPdfFilepath(), filepath, ignored) ||
         (doc.getAttachedCopy() == filepath && fs::exists(filepath, ignored))) {
-        return;  // The PDF is missing, or it is there already
+        return;  // It is there already
     }
-    // A file with another PDF can be there. It belongs to the note that is replaced, so it stays until that is.
-    this->stagedPdf = filepath;
-    *this->stagedPdf += "~";
-    this->pdfFilepath = filepath;
-
-    GError* error = nullptr;
-    bool complete = doc.getPdfDocument().save(*this->stagedPdf, &error);
-    if (complete) {
-        // Poppler does not notice a full disk
-        XojPdfDocument written;
-        complete = written.load(*this->stagedPdf, "", &error) && written.getPageCount() == doc.getPdfPageCount();
-    }
-    if (!complete) {
-        addError(FS(_F("Could not write background \"{1}\", {2}") % filepath.u8string() %
-                    (error ? error->message : _("The file is incomplete."))));
-    }
-    g_clear_error(&error);
-}
-
-void SaveHandler::publishPdf() {
-    if (!this->stagedPdf) {
-        return;
-    }
-    std::error_code failed;
-    if (this->errorMessage.empty()) {
-        fs::rename(*this->stagedPdf, this->pdfFilepath, failed);
-        if (!failed) {
-            this->stagedPdf.reset();
+    try {
+        if (doc.getPdfPageCount() == 0) {
+            // The PDF is missing. One that lies there belongs to another note
+            if (fs::exists(filepath)) {
+                files.setAside(filepath);
+            }
             return;
         }
-        addError(FS(_F("Could not write background \"{1}\", {2}") % this->pdfFilepath.u8string() % failed.message()));
+        const auto written = files.add(filepath);
+        this->pdfFilepath = filepath;
+        GError* error = nullptr;
+        if (!doc.getPdfDocument().save(written, &error)) {
+            addError(FS(_F("Could not write background \"{1}\", {2}") % filepath.u8string() %
+                        (error ? error->message : "")));
+            g_clear_error(&error);
+        }
+    } catch (const fs::filesystem_error& e) {
+        addError(FS(_F("Could not write background \"{1}\", {2}") % filepath.u8string() % e.what()));
     }
-    fs::remove(*this->stagedPdf, failed);
-    this->stagedPdf.reset();
 }
 
 void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, int id, const fs::path& target) {
@@ -489,45 +469,52 @@ void SaveHandler::writeBackgroundName(XmlNode* background, ConstPageRef p) {
 
 void SaveHandler::saveTo(const fs::path& filepath, ProgressListener* listener) {
     if (!this->errorMessage.empty() && !this->forRecovery) {
-        publishPdf();
+        files.discard();
         return;  // Without its PDF, the note must not replace the one before
     }
-    GzOutputStream out(filepath);
-
-    if (!out.getLastError().empty()) {
-        addError(out.getLastError());
-        publishPdf();
-        return;
+    const std::string before = std::exchange(this->errorMessage, {});
+    try {
+        writeImages(filepath);
+        // The note comes last, so that it is there at any time
+        GzOutputStream out(files.add(filepath));
+        if (out.getLastError().empty()) {
+            saveTo(&out, listener);
+            out.close();
+        }
+        if (!out.getLastError().empty()) {
+            addError(out.getLastError());
+        }
+        if (this->errorMessage.empty()) {
+            files.commit();
+        }
+    } catch (const fs::filesystem_error& e) {
+        addError(e.what());
     }
-
-    saveTo(&out, filepath, listener);
-
-    out.close();
-
-    if (this->errorMessage.empty()) {
-        this->errorMessage = out.getLastError();
+    files.discard();
+    if (!before.empty()) {
+        addError(before);
     }
-    publishPdf();
 }
 
-void SaveHandler::saveTo(OutputStream* out, const fs::path& filepath, ProgressListener* listener) {
+void SaveHandler::saveTo(OutputStream* out, ProgressListener* listener) {
     out->write("<?xml version=\"1.0\" standalone=\"no\"?>\n");
     root->writeOut(out, listener);
+}
 
+void SaveHandler::writeImages(const fs::path& filepath) {
     for (const auto& info: backgroundImages) {
-        if (info.newPath) {
-            auto tmpfn = (fs::path(filepath) += ".") += info.newPath.value();
-            attachments.push_back(tmpfn);
-            // Are we certain that does not modify the GdkPixbuf?
-            if (!gdk_pixbuf_save(const_cast<GdkPixbuf*>(info.image.getPixbuf()), Util::toGFilename(tmpfn).c_str(),
-                                 "png", nullptr, nullptr)) {
-                if (!this->errorMessage.empty()) {
-                    this->errorMessage += "\n";
-                }
-
-                this->errorMessage +=
-                        FS(_F("Could not write background \"{1}\". Continuing anyway.") % tmpfn.u8string());
-            }
+        if (!info.newPath) {
+            continue;
+        }
+        const auto image = (fs::path(filepath) += ".") += info.newPath.value();
+        attachments.push_back(image);
+        GError* error = nullptr;
+        // Are we certain that does not modify the GdkPixbuf?
+        if (!gdk_pixbuf_save(const_cast<GdkPixbuf*>(info.image.getPixbuf()), Util::toGFilename(files.add(image)).c_str(),
+                             "png", &error, nullptr)) {
+            addError(FS(_F("Could not write background \"{1}\", {2}") % image.u8string() %
+                        (error ? error->message : "")));
+            g_clear_error(&error);
         }
     }
 }

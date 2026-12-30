@@ -105,6 +105,7 @@ src/core/view/overlays/SelectorView.cpp
 src/util/Assert.cpp
 src/util/Color.cpp
 src/util/ElementRange.cpp
+src/util/FileReplacement.cpp
 src/util/GzInputStream.cpp
 src/util/GzUtil.cpp
 src/util/Matrix.cpp

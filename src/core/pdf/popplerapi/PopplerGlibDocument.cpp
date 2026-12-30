@@ -1,9 +1,20 @@
 #include "PopplerGlibDocument.h"
 
+#include <array>     // for array
 #include <memory>    // for make_shared, unique_ptr
 #include <optional>  // for optional
 
+#ifndef _WIN32
+#include <cerrno>  // for errno
+#include <thread>  // for thread
+
+#include <fcntl.h>      // for open
+#include <glib-unix.h>  // for g_unix_open_pipe
+#include <unistd.h>     // for read, write, close
+#endif
+
 #include <poppler-document.h>  // for poppler_document_get_n_...
+#include <poppler-features.h>  // for POPPLER_CHECK_VERSION
 
 #include "util/PathUtil.h"  // for toUri
 
@@ -48,6 +59,53 @@ auto PopplerGlibDocument::equals(XojPdfDocumentInterface* doc) const -> bool {
     return document == (dynamic_cast<PopplerGlibDocument*>(doc))->document;
 }
 
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__) && POPPLER_CHECK_VERSION(21, 12, 0)
+/// Writes all that comes through a pipe into a file. Returns 0 or the error number.
+static int drain(int from, const fs::path& file) {
+    const int to = open(file.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
+    int error = to < 0 ? errno : 0;
+    std::array<char, 65536> buffer{};
+    ssize_t length = 0;
+    // After an error, the rest is read as well. The other side would wait otherwise.
+    while ((length = read(from, buffer.data(), buffer.size())) > 0 || (length < 0 && errno == EINTR)) {
+        for (ssize_t done = 0; error == 0 && done < length;) {
+            const ssize_t n = write(to, buffer.data() + done, static_cast<size_t>(length - done));
+            if (n >= 0) {
+                done += n;
+            } else if (errno != EINTR) {
+                error = errno;
+            }
+        }
+    }
+    if (length < 0 && error == 0) {
+        error = errno;
+    }
+    if (to >= 0 && close(to) != 0 && error == 0) {
+        error = errno;
+    }
+    return error;
+}
+
+auto PopplerGlibDocument::save(fs::path const& file, GError** error) const -> bool {
+    if (document == nullptr) {
+        return false;
+    }
+    // Poppler does not notice if the disk is full. So it writes into a pipe, and the file is written here.
+    int ends[2];
+    if (!g_unix_open_pipe(ends, FD_CLOEXEC, error)) {
+        return false;
+    }
+    int failed = 0;
+    std::thread writer([&]() { failed = drain(ends[0], file); });
+    const bool saved = poppler_document_save_to_fd(document, ends[1], false, error);  // closes this end
+    writer.join();
+    close(ends[0]);
+    if (saved && failed != 0) {
+        g_set_error_literal(error, G_FILE_ERROR, g_file_error_from_errno(failed), g_strerror(failed));
+    }
+    return saved && failed == 0;
+}
+#else
 auto PopplerGlibDocument::save(fs::path const& file, GError** error) const -> bool {
     if (document == nullptr) {
         return false;
@@ -59,6 +117,7 @@ auto PopplerGlibDocument::save(fs::path const& file, GError** error) const -> bo
     }
     return poppler_document_save(document, uri->c_str(), error);
 }
+#endif
 
 auto PopplerGlibDocument::load(fs::path const& file, string password, GError** error) -> bool {
     auto uri = Util::toUri(file);
