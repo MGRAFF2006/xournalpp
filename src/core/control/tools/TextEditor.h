@@ -22,13 +22,12 @@
 #include "model/PageListener.h"
 #include "model/PageRef.h"  // for PageRef
 #include "model/Text.h"
-#include "model/TextLayout.h"
 #include "util/Color.h"  // for Color
 #include "util/Range.h"
-#include "util/raii/CStringWrapper.h"
 #include "util/raii/GObjectSPtr.h"
 #include "util/raii/GSourceURef.h"
-#include "util/raii/PangoSPtr.h"
+
+#include "TextSession.h"
 
 class XojFont;
 class Control;
@@ -67,7 +66,6 @@ public:
     /**
      * @brief Returns a pointer to the edited Text element.
      * Warning: The content of the Text element does not need to be up to date with the buffer's content
-     * Use `updateTextElementContent` to sync them
      */
     Text* getTextElement() const;
 
@@ -84,9 +82,9 @@ public:
     void rangeChanged(Range&) override { pageChanged(); }
     void elementChanged(const Element*) override { pageChanged(); }
     void elementsChanged(const std::vector<const Element*>&, const Range&) override { pageChanged(); }
-    const TextLayout& getTextLayout() const;
-
-    PangoLayout* getUpToDateLayout() const;
+    const TextLayout& getTextLayout() const { return session->getLayout(); }
+    PangoLayout* getUpToDateLayout() const { return session->getPangoLayout(); }
+    const TextSession& getSession() const { return *session; }
 
     const std::shared_ptr<xoj::util::DispatchPool<xoj::view::TextEditionView>>& getViewPool() const;
 
@@ -95,7 +93,7 @@ public:
     const Range& getCursorBox() const;
     inline const Range& getContentBoundingBox() const { return previousBoundingBox; }
     inline const Text::Boxes& getBoxes() const { return boxes; }
-    inline double getCurrentWrapWidth() const { return currentWrapWidth; }
+    inline double getCurrentWrapWidth() const { return session->getWrapWidth(); }
 
     bool isCursorVisible() const;
 
@@ -124,26 +122,8 @@ private:
     void initializeEditionAt(double x, double y);
 
 private:
-    /**
-     * @brief Add the text to the provided Pango layout.
-     * The added text contains both this->text, and the preedit string of the Input Method (this->preeditstring)
-     * This function also sets up the attributes of the preedit string (typically underlined)
-     */
-    void setTextToPangoLayout(PangoLayout* pl) const;
-
-    void setSelectionAttributesToPangoLayout(PangoLayout* pl) const;
-
     void updateBoxes();
     void repaintEditor(bool sizeChanged = true);
-
-    /**
-     * @brief Compute the cursor's location
-     * @return The bounding box of the cursor, in TextBox coordinates (i.e before applying this->transformationMatrix)
-     *          The bounding box is returned even if the cursor is currently not visible (blinking...)
-     * WARNING: The returned box may have width == 0 (if in insertion mode or at the end of a line). In this case, the
-     *          width of the displayed cursor should be decided by the view class (depending on zoom for instance)
-     */
-    Range computeCursorBox() const;
 
     void repaintCursorAfterChange();
     void resetImContext();
@@ -157,17 +137,17 @@ private:
 
     void moveCursorIterator(const GtkTextIter* newLocation, gboolean extendSelection);
 
-    void computeVirtualCursorPosition();
     void jumpALine(GtkTextIter* textIter, int count);
 
-    void findPos(GtkTextIter* iter, double x, double y) const;
-    void markPos(double x, double y, bool extendSelection);  ///< Coordinates are in Text coordinates
+    void markPos(double x, double y, bool extendSelection);  ///< Coordinates are in Page coordinates
 
     void contentsChanged(bool forceCreateUndoAction = false);
     void updateCursorBox();
     void updateDraggableIcons() const;  ///< Update the position of the handles
 
-    void updateTextElementContent();
+    /// Tell the session what the buffer contains, or only where its cursor and selection are
+    void passOnContent();
+    void passOnCursor();
 
     static void blinkCallback(TextEditor* te);
 
@@ -180,24 +160,10 @@ private:
      */
     GtkWidget* xournalWidget;
 
-    /**
-     * @brief Text element under edition, clone of the original Text element (if any)
-     */
-    std::unique_ptr<Text> textElement;
-    Text* originalTextElement;
+    std::unique_ptr<TextSession> session;  ///< The edited text, as last passed on from the buffer
 
     xoj::util::GObjectSPtr<GtkIMContext> imContext;
     xoj::util::GObjectSPtr<GtkTextBuffer> buffer;
-    xoj::util::GObjectSPtr<PangoLayout> layout;
-
-    enum class LayoutStatus { UP_TO_DATE, NEEDS_ATTRIBUTES_UPDATE, NEEDS_PARAMETERS_UPDATE, NEEDS_COMPLETE_UPDATE };
-    mutable LayoutStatus layoutStatus;
-    mutable std::unique_ptr<TextLayout> positionedLayout;
-
-    // InputMethod preedit data
-    int preeditCursor;
-    xoj::util::PangoAttrListSPtr preeditAttrList;
-    xoj::util::OwnedCString preeditString;
 
     /**
      * @brief Tracks the bounding box of the editor from the last render.
@@ -216,17 +182,6 @@ private:
 
     std::unique_ptr<FlyingClickableIcon> moveIcon;
     std::unique_ptr<FlyingClickableIcon> extendIcon;
-
-    mutable double currentWrapWidth;  ///< Differs from textElement->getVisibleWrap() while resizing the text area
-
-    /**
-     * (The virtual cursor is used when moving the cursor vertically (e.g. pressing up arrow), to get a good "vertical
-     * move" feeling, even if we pass by (say) an empty line)
-     */
-    struct VirtualCursorPosition {
-        int pangoLineNumber = 0;  ///< Line number in displayed text
-        int abscissa = 0;         ///< In Pango coordinates
-    } virtualCursorPosition;
 
     // cursor blinking timings. In millisecond.
     unsigned int cursorBlinkingTimeOn = 0;

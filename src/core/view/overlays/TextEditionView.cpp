@@ -110,25 +110,7 @@ void TextEditionView::draw(cairo_t* cr) const {
     }
 }
 
-void TextEditionView::drawWithoutDrawingAids(cairo_t* cr) const {
-    xoj::util::CairoSaveGuard saveGuard(cr);
-
-    const Text* textElement = this->textEditor->getTextElement();
-    Util::cairo_set_source_rgbi(cr, textElement->getColor());
-
-    // From now on, coordinates are in textElement coordinates
-    textElement->getTransformation().transformCairo(cr);
-
-    // The data is owned by textEditor
-    PangoLayout* layout = this->textEditor->getUpToDateLayout();
-
-    // The cairo context might have changed. Update the pango layout
-    pango_cairo_update_layout(cr, layout);
-
-    pango_context_set_matrix(pango_layout_get_context(layout), nullptr);
-
-    this->textEditor->getTextLayout().draw(cr);
-}
+void TextEditionView::drawWithoutDrawingAids(cairo_t* cr) const { this->textEditor->getSession().draw(cr); }
 
 bool TextEditionView::isViewOf(const OverlayBase* overlay) const { return overlay == this->textEditor; }
 

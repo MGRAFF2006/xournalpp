@@ -2,7 +2,6 @@
 
 #include <cstring>  // for strcmp, size_t
 #include <memory>   // for allocator, make_unique, __shared_p...
-#include <ranges>   // for views::reverse
 #include <string>   // for std::string()
 #include <utility>  // for move
 
@@ -20,9 +19,6 @@
 #include "model/Text.h"           // for Text
 #include "model/TextAlignment.h"  // for TextAlignment
 #include "model/XojPage.h"        // for XojPage
-#include "undo/DeleteUndoAction.h"
-#include "undo/InsertUndoAction.h"
-#include "undo/TextBoxUndoAction.h"
 #include "undo/UndoRedoHandler.h"  // for UndoRedoHandler
 #include "util/Assert.h"
 #include "util/DispatchPool.h"
@@ -104,31 +100,6 @@ static auto cloneToCString(GtkTextBuffer* buf) {
  */
 static auto cloneToStdString(GtkTextBuffer* buf) -> std::string { return cloneToCString(buf).get(); }
 
-/**
- * @brief Clone the buffer's content and insert a string into the clone
- * This makes one less copy operation over using cloneToStdString followed by insert()
- * (The text is copied "only" twice, and not three times)
- */
-static auto cloneWithInsertToStdString(GtkTextBuffer* buf, std::string_view insertedStr) -> std::string {
-    GtkTextIter start, end;
-    gtk_text_buffer_get_bounds(buf, &start, &end);
-    GtkTextIter insertionPoint = getIteratorAtCursor(buf);
-
-    auto firstHalf = xoj::util::OwnedCString::assumeOwnership(gtk_text_iter_get_text(&start, &insertionPoint));
-    auto secondHalf = xoj::util::OwnedCString::assumeOwnership(gtk_text_iter_get_text(&insertionPoint, &end));
-
-    std::string_view str1(firstHalf);
-    std::string_view str2(secondHalf);
-
-    std::string res;
-    res.reserve(str1.length() + str2.length() + insertedStr.length());
-    res += str1;
-    res += insertedStr;
-    res += str2;
-
-    return res;
-}
-
 TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournalWidget, double x, double y):
         control(control),
         page(page),
@@ -163,7 +134,7 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
     g_signal_connect(this->imContext.get(), "retrieve-surrounding", G_CALLBACK(iMRetrieveSurroundingCallback), this);
     g_signal_connect(this->imContext.get(), "delete-surrounding", G_CALLBACK(imDeleteSurroundingCallback), this);
 
-    if (this->originalTextElement) {
+    if (this->session->getOriginal()) {
         // If editing a preexisting text, put the cursor at the right location
         this->mousePressed(x, y);
     } else if (this->cursorBlink) {
@@ -205,7 +176,7 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
                                                      newBox.minY > 0 && newBox.maxY < self->page->getHeight()) {
                                                      // The text stays entirely in the page
                                                      text->move(move.x, move.y);
-                                                     self->layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
+                                                     self->session->styleChanged();
                                                      self->repaintEditor(true);
                                                  }
                                              }
@@ -233,13 +204,13 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
                         g_signal_connect(drag, "drag-begin",
                                          G_CALLBACK(+[](GtkGestureDrag*, gdouble startX, gdouble startY, gpointer p) {
                                              auto* self = static_cast<TextEditor*>(p);
-                                             if (self->textElement->getFollowPage()) {
+                                             if (self->getTextElement()->getFollowPage()) {
                                                  self->setFollowPage(false);
                                                  self->control->getActionDatabase()->setActionState(
                                                          Action::TEXT_FOLLOW_PAGE, false);
                                              }
-                                             if (self->currentWrapWidth == Text::NO_WRAP) {
-                                                 self->currentWrapWidth = self->previousBoundingBox.getWidth();
+                                             if (self->getCurrentWrapWidth() == Text::NO_WRAP) {
+                                                 self->session->tryWrapWidth(self->previousBoundingBox.getWidth());
                                              }
                                          }),
                                          this));
@@ -258,7 +229,7 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
                                                       self->viewPool->front().getZoom();
                                              auto wrapVector =
                                                      self->getTextElement()->getTransformation().applyToVector(
-                                                             {self->currentWrapWidth, 0});
+                                                             {self->getCurrentWrapWidth(), 0});
                                              double len = wrapVector.distance({0, 0});
                                              /// signed length of the projection of the offset onto the wrap vector
                                              double ps = (wrapVector.x * o.x + wrapVector.y * o.y) / len;
@@ -275,8 +246,7 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
                                              }
 
                                              // The move is valid
-                                             self->currentWrapWidth *= ratio;
-                                             self->layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
+                                             self->session->tryWrapWidth(self->getCurrentWrapWidth() * ratio);
                                              self->repaintEditor(true);
                                          }),
                                          this));
@@ -284,14 +254,13 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
                         g_signal_connect(drag, "drag-end",
                                          G_CALLBACK(+[](GtkGestureDrag*, gdouble offsetX, gdouble offsetY, gpointer p) {
                                              auto* self = static_cast<TextEditor*>(p);
-                                             self->textElement->setWrap(self->currentWrapWidth);
+                                             self->session->keepWrapWidth();
                                          }),
                                          this));
         icon->addSignal(G_OBJECT(drag),
                         g_signal_connect(drag, "cancel", G_CALLBACK(+[](GtkGesture*, GdkEventSequence*, gpointer p) {
                                              auto* self = static_cast<TextEditor*>(p);
-                                             self->currentWrapWidth = self->textElement->getVisibleWrap();
-                                             self->layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
+                                             self->session->resetWrapWidth();
                                              self->repaintEditor(true);
                                          }),
                                          this));
@@ -328,7 +297,7 @@ void TextEditor::onViewCreation() const {
     this->updateDraggableIcons();  // The icons are placed on the first view. The view must have been created for that
 }
 
-auto TextEditor::getTextElement() const -> Text* { return this->textElement.get(); }
+auto TextEditor::getTextElement() const -> Text* { return &this->session->getText(); }
 
 bool TextEditor::bufferEmpty() const { return gtk_text_buffer_get_char_count(this->buffer.get()) == 0; }
 
@@ -338,36 +307,35 @@ void TextEditor::replaceBufferContent(const std::string& text) {
     GtkTextIter first = {nullptr};
     gtk_text_buffer_get_iter_at_offset(this->buffer.get(), &first, 0);
     gtk_text_buffer_place_cursor(this->buffer.get(), &first);
-    this->layoutStatus = LayoutStatus::NEEDS_COMPLETE_UPDATE;
-    this->cursorBox = computeCursorBox();
+    this->passOnContent();
+    this->cursorBox = this->session->getCursorBox(cursorOverwrite);
 }
 
 void TextEditor::setColor(Color color) {
-    this->textElement->setColor(color);
+    getTextElement()->setColor(color);
     repaintEditor(false);
 }
 
 void TextEditor::setFont(XojFont font) {
-    this->textElement->setFont(font);
+    getTextElement()->setFont(font);
     afterFontChange();
 }
 
 void TextEditor::setAlignment(TextAlignment al) {
-    this->textElement->setAlignment(al);
-    this->layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
+    getTextElement()->setAlignment(al);
+    this->session->styleChanged();
     repaintEditor(true);  // The size may change if the text overflows
 }
 
 void TextEditor::setJustify(bool justify) {
-    this->textElement->setJustify(justify);
-    this->layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
+    getTextElement()->setJustify(justify);
+    this->session->styleChanged();
     repaintEditor(true);
 }
 
 void TextEditor::afterFontChange() {
-    this->textElement->updatePangoFont(this->layout.get());
-    this->layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
-    this->computeVirtualCursorPosition();
+    this->session->styleChanged();
+    this->session->rememberLine();
     this->repaintEditor();
 }
 
@@ -406,6 +374,7 @@ void TextEditor::iMCommitCallback(GtkIMContext* context, const gchar* str, TextE
 
 void TextEditor::iMPreeditChangedCallback(GtkIMContext* context, TextEditor* te) {
     xoj::util::OwnedCString str;
+    xoj::util::PangoAttrListSPtr attributes;
     gint cursor_pos = 0;
     GtkTextIter iter = getIteratorAtCursor(te->buffer.get());
 
@@ -415,7 +384,7 @@ void TextEditor::iMPreeditChangedCallback(GtkIMContext* context, TextEditor* te)
         if (attrs == nullptr) {
             attrs = pango_attr_list_new();
         }
-        te->preeditAttrList.reset(attrs, xoj::util::adopt);
+        attributes.reset(attrs, xoj::util::adopt);
     }
 
     if (str && str[0] && !gtk_text_iter_can_insert(&iter, true)) {
@@ -428,8 +397,9 @@ void TextEditor::iMPreeditChangedCallback(GtkIMContext* context, TextEditor* te)
         return;
     }
 
-    te->preeditString = std::move(str);
-    te->preeditCursor = cursor_pos;
+    std::string preedit = str ? str.get() : "";
+    const auto cursor = static_cast<int>(g_utf8_offset_to_pointer(preedit.c_str(), cursor_pos) - preedit.c_str());
+    te->session->setPreedit(std::move(preedit), std::move(attributes), cursor);
     te->contentsChanged();
     te->repaintEditor();
 }
@@ -504,7 +474,7 @@ void TextEditor::toggleOverwrite() {
  * Improve that later on...
  */
 void TextEditor::decreaseFontSize() {
-    XojFont& font = textElement->getFont();
+    XojFont& font = getTextElement()->getFont();
     if (double size = font.getSize(); size > 1) {
         font.setSize(font.getSize() - 1);
         afterFontChange();
@@ -512,14 +482,14 @@ void TextEditor::decreaseFontSize() {
 }
 
 void TextEditor::increaseFontSize() {
-    XojFont& font = textElement->getFont();
+    XojFont& font = getTextElement()->getFont();
     font.setSize(font.getSize() + 1);
     afterFontChange();
 }
 
 void TextEditor::toggleBoldFace() {
     // get the current/used font
-    XojFont& font = textElement->getFont();
+    XojFont& font = getTextElement()->getFont();
     std::string fontName = font.getName();
 
     std::size_t found = fontName.find(" Bold");
@@ -595,8 +565,7 @@ void TextEditor::selectAtCursor(TextEditor::SelectType ty) {
 
     control->setCopyCutEnabled(gtk_text_buffer_get_has_selection(this->buffer.get()));
 
-    // Selection highlighting is handled through Pango attributes
-    this->layoutStatus = LayoutStatus::NEEDS_ATTRIBUTES_UPDATE;
+    this->passOnCursor();
     this->repaintEditor(false);
 }
 
@@ -679,7 +648,7 @@ void TextEditor::moveCursor(GtkMovementStep step, int count, bool extendSelectio
     moveCursorIterator(&newplace, extendSelection);
 
     if (updateVirtualCursor) {
-        computeVirtualCursorPosition();
+        this->session->rememberLine();
     }
 
     if (gtk_text_iter_equal(&insert, &newplace)) {
@@ -687,82 +656,54 @@ void TextEditor::moveCursor(GtkMovementStep step, int count, bool extendSelectio
     }
 }
 
-void TextEditor::findPos(GtkTextIter* iter, double xPos, double yPos) const {
-    int index = 0;
-    int trailing = 0;
-    getTextLayout().xyToIndex(xPos, yPos, index, trailing);
-    /*
-     * trailing is non-zero iff the abscissa is past the middle of the grapheme.
-     * In this case, it contains the length of the grapheme in utf8 char count.
-     * This way, we put the cursor after the grapheme when clicking past the middle of the grapheme.
-     */
-    *iter = getIteratorAtByteOffset(this->buffer.get(), index);
-    gtk_text_iter_forward_chars(iter, trailing);
+void TextEditor::passOnContent() {
+    this->session->setContent(cloneToStdString(this->buffer.get()));
+    this->passOnCursor();
 }
 
-void TextEditor::updateTextElementContent() { this->textElement->setText(cloneToStdString(this->buffer.get())); }
+void TextEditor::passOnCursor() {
+    GtkTextIter bound = {nullptr};
+    gtk_text_buffer_get_iter_at_mark(this->buffer.get(), &bound, gtk_text_buffer_get_selection_bound(this->buffer.get()));
+    this->session->setCursor(getByteOffsetOfCursor(this->buffer.get()), getByteOffsetOfIterator(bound));
+}
 
 void TextEditor::contentsChanged(bool forceCreateUndoAction) {
     // Todo: Reinstate text edition undo stack
-    this->layoutStatus = LayoutStatus::NEEDS_COMPLETE_UPDATE;
-    this->computeVirtualCursorPosition();
+    this->passOnContent();
+    this->session->rememberLine();
 }
 
 void TextEditor::markPos(double x, double y, bool extendSelection) {
-    GtkTextIter newplace = getIteratorAtCursor(this->buffer.get());
-
-    findPos(&newplace, x, y);
+    GtkTextIter newplace = getIteratorAtByteOffset(this->buffer.get(), this->session->findPlace(x, y));
 
     // call moveCursorIterator() even if the cursor hasn't moved, since it cancels the selection
     moveCursorIterator(&newplace, extendSelection);
-    computeVirtualCursorPosition();
+    this->session->rememberLine();
 }
 
 void TextEditor::mousePressed(double x, double y) {
     this->mouseDown = true;
     // Todo select if SHIFT is pressed
-    auto p = this->textElement->getTransformation().inverse() * xoj::util::Point<double>(x, y);
-    this->markPos(p.x, p.y, false);
+    this->markPos(x, y, false);
 }
 
 void TextEditor::mouseMoved(double x, double y) {
     if (this->mouseDown) {
-        auto p = this->textElement->getTransformation().inverse() * xoj::util::Point<double>(x, y);
-        this->markPos(p.x, p.y, true);
+        this->markPos(x, y, true);
     }
 }
 
 void TextEditor::mouseReleased() { this->mouseDown = false; }
 
 bool TextEditor::isEventInEditor(double x, double y) const {
-    return this->boxes.effectiveBounds.contains(this->textElement->getTransformation().inverse() *
+    return this->boxes.effectiveBounds.contains(getTextElement()->getTransformation().inverse() *
                                                 xoj::util::Point<double>(x, y));
 }
 
 void TextEditor::jumpALine(GtkTextIter* textIter, int count) {
-    count += this->virtualCursorPosition.pangoLineNumber;
-    if (count < 0) {
-        return;
+    if (auto place = this->session->moveLines(count)) {
+        *textIter = getIteratorAtByteOffset(this->buffer.get(), *place);
     }
-
-    int index = 0;
-    int trailing = 0;
-    if (!getTextLayout().lineXToIndex(count, this->virtualCursorPosition.abscissa, index, trailing))
-        return;
-    this->virtualCursorPosition.pangoLineNumber = count;
-    /*
-     * trailing is non-zero iff the abscissa is past the middle of the grapheme.
-     * In this case, it contains the length of the grapheme in utf8 char count.
-     */
-    *textIter = getIteratorAtByteOffset(this->buffer.get(), index);
-    gtk_text_iter_forward_chars(textIter, trailing);
-}
-
-void TextEditor::computeVirtualCursorPosition() {
-    int offset = getByteOffsetOfCursor(this->buffer.get());
-
-    getTextLayout().indexToLineX(offset, this->virtualCursorPosition.pangoLineNumber,
-                                 this->virtualCursorPosition.abscissa);
 }
 
 void TextEditor::moveCursorIterator(const GtkTextIter* newLocation, gboolean extendSelection) {
@@ -781,6 +722,8 @@ void TextEditor::moveCursorIterator(const GtkTextIter* newLocation, gboolean ext
         control->setCopyCutEnabled(false);
     }
 
+    this->passOnCursor();
+
     if (this->cursorBlink) {
         // Whenever the cursor moves, the blinking cycle restarts from the start (i.e. the cursor is first shown).
         this->cursorVisible = false;  // Will be toggled to true by BlinkTimer::callback before the repaint
@@ -788,8 +731,6 @@ void TextEditor::moveCursorIterator(const GtkTextIter* newLocation, gboolean ext
     }
 
     if (selectionChanged) {
-        // The selection background color is set through Pango attributes
-        this->layoutStatus = LayoutStatus::NEEDS_ATTRIBUTES_UPDATE;
         // Repaint the entire box. Computing the exact area that was (un)selected would be better but complicated
         this->repaintEditor(false);
     } else {
@@ -798,12 +739,12 @@ void TextEditor::moveCursorIterator(const GtkTextIter* newLocation, gboolean ext
 }
 
 void TextEditor::updateCursorBox() {
-    this->cursorBox = computeCursorBox();
+    this->cursorBox = this->session->getCursorBox(cursorOverwrite);
 
     if (!viewPool->empty()) {
         // Inform the IM of the cursor location (for word selection popup's location)
         // We use the first view as the main view, as far as the IM is concerned
-        auto box = viewPool->front().toWidgetCoordinates(textElement->getTransformation() *
+        auto box = viewPool->front().toWidgetCoordinates(getTextElement()->getTransformation() *
                                                          xoj::util::Rectangle<double>(this->cursorBox));
 
         GdkRectangle cursorRect;  // cursor position in window coordinates
@@ -818,9 +759,9 @@ void TextEditor::updateCursorBox() {
 void TextEditor::updateDraggableIcons() const {
     if (!viewPool->empty()) {
         // We use the first view as the main view
-        auto moveIconPos = viewPool->front().toWidgetCoordinates(textElement->getTransformation().shift);
+        auto moveIconPos = viewPool->front().toWidgetCoordinates(getTextElement()->getTransformation().shift);
         auto extendIconPos = viewPool->front().toWidgetCoordinates(
-                textElement->getTransformation() * xoj::util::Point<double>(boxes.theoreticalSize.width, 0));
+                getTextElement()->getTransformation() * xoj::util::Point<double>(boxes.theoreticalSize.width, 0));
 
         moveIcon->setPosition({round_cast<int>(moveIconPos.x), round_cast<int>(moveIconPos.y)});
         extendIcon->setPosition({round_cast<int>(extendIconPos.x), round_cast<int>(extendIconPos.y)});
@@ -1022,10 +963,9 @@ void TextEditor::bufferPasteDoneCallback(GtkTextBuffer* buffer, GtkClipboard* cl
     te->contentsChanged(true);
     te->repaintEditor();
 
-    if (te->textElement->getVisibleWrap() == Text::NO_WRAP && te->previousBoundingBox.maxX > te->page->getWidth()) {
-        te->textElement->setWrap(te->page->getWidth() - te->previousBoundingBox.minX);
-        te->currentWrapWidth = te->textElement->getWrap();
-        te->layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
+    if (te->getCurrentWrapWidth() == Text::NO_WRAP && te->previousBoundingBox.maxX > te->page->getWidth()) {
+        te->getTextElement()->setWrap(te->page->getWidth() - te->previousBoundingBox.minX);
+        te->session->styleChanged();
         te->repaintEditor(true);
     }
 }
@@ -1045,103 +985,31 @@ void TextEditor::blinkCallback(TextEditor* te) {
     auto time = te->cursorVisible ? te->cursorBlinkingTimeOn : te->cursorBlinkingTimeOff;
     te->blinkTimer = g_timeout_add(time, xoj::util::wrap_for_once_v<blinkCallback>, te);
 
-    auto dirtyRange = Range(te->textElement->getTransformation() * xoj::util::Rectangle<double>(te->cursorBox));
+    auto dirtyRange = Range(te->getTextElement()->getTransformation() * xoj::util::Rectangle<double>(te->cursorBox));
     te->viewPool->dispatch(xoj::view::TextEditionView::FLAG_DIRTY_REGION, dirtyRange);
-}
-
-void TextEditor::setTextToPangoLayout(PangoLayout* pl) const {
-    std::string_view preed(preeditString);
-
-    if (!preed.empty()) {
-        // When using an Input Method, we need to insert the preeditString into the text at the cursor location
-        std::string txt = cloneWithInsertToStdString(this->buffer.get(), preed);
-
-        int pos = getByteOffsetOfCursor(this->buffer.get());
-        xoj::util::PangoAttrListSPtr attrlist(pango_attr_list_new(), xoj::util::adopt);
-        pango_attr_list_splice(attrlist.get(), this->preeditAttrList.get(), pos, static_cast<int>(preed.length()));
-
-        pango_layout_set_attributes(pl, attrlist.get());
-
-        pango_layout_set_text(pl, txt.c_str(), static_cast<int>(txt.length()));
-    } else {
-        setSelectionAttributesToPangoLayout(pl);
-        pango_layout_set_text(pl, cloneToCString(this->buffer.get()).get(), -1);
-    }
 }
 
 Color TextEditor::getSelectionColor() const { return this->control->getSettings()->getSelectionColor(); }
 
-void TextEditor::setSelectionAttributesToPangoLayout(PangoLayout* pl) const {
-    xoj::util::PangoAttrListSPtr attrlist(pango_attr_list_new(), xoj::util::adopt);
-
-    GtkTextIter start;
-    GtkTextIter end;
-    bool hasSelection = gtk_text_buffer_get_selection_bounds(this->buffer.get(), &start, &end);
-
-    if (hasSelection) {
-        auto selectionColorU16 = Util::argb_to_ColorU16(this->getSelectionColor());
-        PangoAttribute* attrib =
-                pango_attr_background_new(selectionColorU16.red, selectionColorU16.green, selectionColorU16.blue);
-        attrib->start_index = static_cast<unsigned int>(getByteOffsetOfIterator(start));
-        attrib->end_index = static_cast<unsigned int>(getByteOffsetOfIterator(end));
-
-        pango_attr_list_insert(attrlist.get(), attrib);  // attrlist takes ownership of attrib
-    }
-
-    pango_layout_set_attributes(pl, attrlist.get());
-}
-
 void TextEditor::updateBoxes() {
-    /*
-     * NB: we cannot rely on Text::calcSize directly, since it would not take the size changes due to the IM
-     * preeditString into account.
-     */
-    this->boxes = getTextLayout().getBoxes();
-    auto edBounds = boxes.effectiveBounds;
-    edBounds.width = std::max(edBounds.width, boxes.theoreticalSize.width);
-    this->previousBoundingBox = Range(this->textElement->getTransformation() * edBounds);
-}
-
-auto TextEditor::getUpToDateLayout() const -> PangoLayout* {
-    if (layoutStatus != LayoutStatus::UP_TO_DATE) {
-        if (textElement->updateLayoutContext(*page)) {
-            currentWrapWidth = textElement->getVisibleWrap();
-        }
-        pango_layout_set_width(
-                layout.get(), currentWrapWidth == Text::NO_WRAP ? -1 : round_cast<int>(currentWrapWidth * PANGO_SCALE));
-        pango_layout_set_wrap(layout.get(), textElement->getFollowPage() || textElement->getFlowAroundDrawings() ?
-                                                    PANGO_WRAP_WORD_CHAR :
-                                                    PANGO_WRAP_WORD);
-        pango_layout_set_justify(layout.get(), textElement->getJustify());
-        pango_layout_set_alignment(layout.get(), textElement->getAlign().toPango());
-        setTextToPangoLayout(layout.get());
-        positionedLayout = std::make_unique<TextLayout>(textElement->createLayout(layout.get(), currentWrapWidth));
-        layoutStatus = LayoutStatus::UP_TO_DATE;
-    }
-    return layout.get();
-}
-
-const TextLayout& TextEditor::getTextLayout() const {
-    getUpToDateLayout();
-    return *positionedLayout;
+    this->boxes = this->session->getBoxes();
+    this->previousBoundingBox = this->session->getBounds();
 }
 
 void TextEditor::setFollowPage(bool enabled) {
-    textElement->setFollowPage(enabled);
-    layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
+    getTextElement()->setFollowPage(enabled);
+    this->session->styleChanged();
     repaintEditor();
 }
 
 void TextEditor::setFlowAroundDrawings(bool enabled) {
-    textElement->setFlowAroundDrawings(enabled);
-    layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
+    getTextElement()->setFlowAroundDrawings(enabled);
+    this->session->styleChanged();
     repaintEditor();
 }
 
 void TextEditor::pageChanged() {
-    if (textElement && textElement->updateLayoutContext(*page)) {
-        currentWrapWidth = textElement->getVisibleWrap();
-        layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
+    if (this->session && this->session->pageChanged()) {
         repaintEditor();
     }
 }
@@ -1149,22 +1017,6 @@ void TextEditor::pageChanged() {
 auto TextEditor::getCursorBox() const -> const Range& { return this->cursorBox; }
 
 bool TextEditor::isCursorVisible() const { return cursorVisible; }
-
-auto TextEditor::computeCursorBox() const -> Range {
-    // Compute the bounding box of the active grapheme (i.e. the one just after the cursor)
-    int offset = getByteOffsetOfCursor(this->buffer.get());
-    if (this->preeditString && this->preeditCursor != 0) {
-        const gchar* preeditText = this->preeditString.get();
-        offset += static_cast<int>(g_utf8_offset_to_pointer(preeditText, preeditCursor) - preeditText);
-    }
-    PangoRectangle rect = getTextLayout().indexToPos(offset);
-    const double ratio = 1.0 / PANGO_SCALE;
-
-    // Warning: rect.width could be negative (e.g. for languages written from right to left).
-    Range res(rect.x * ratio, rect.y * ratio);
-    res.addPoint((rect.x + (cursorOverwrite ? rect.width : 0.0)) * ratio, (rect.y + rect.height) * ratio);
-    return res;
-}
 
 void TextEditor::repaintEditor(bool sizeChanged) {
     Range dirtyRange(this->previousBoundingBox);
@@ -1178,7 +1030,7 @@ void TextEditor::repaintEditor(bool sizeChanged) {
 }
 
 void TextEditor::repaintCursorAfterChange() {
-    const auto& m = this->textElement->getTransformation();
+    const auto& m = getTextElement()->getTransformation();
     auto dirtyRange = Range(m * xoj::util::Rectangle<double>(this->cursorBox));
     this->updateCursorBox();
     dirtyRange = dirtyRange.unite(Range(m * xoj::util::Rectangle<double>(this->cursorBox)));
@@ -1196,119 +1048,58 @@ void TextEditor::finalizeEdition() {
     db->setActionState(Action::TEXT_FLOW_DRAWINGS, th->getTool(TOOL_TEXT).getTextFlowDrawings());
     db->setActionState(Action::TOOL_COLOR, th->getColorMaskAlpha());
 
-    auto* doc = this->control->getDocument();
-    UndoRedoHandler* undo = this->control->getUndoRedoHandler();
-
-    if (this->bufferEmpty()) {
-        // Delete the edited element from layer
-        if (originalTextElement) {
-            auto eraseDeleteUndoAction = std::make_unique<DeleteUndoAction>(page, true);
-            doc->lock();
-            Layer* layer = this->page->getSelectedLayer();
-            auto [orig, elementIndex] = layer->removeElement(originalTextElement);
-            doc->unlock();
-            if (elementIndex != Element::InvalidIndex) [[likely]] {
-                eraseDeleteUndoAction->addElement(layer, std::move(orig), elementIndex);
-                undo->addUndoAction(std::move(eraseDeleteUndoAction));
-            }  // A warning has already been issued otherwise
-            originalTextElement = nullptr;
-        }
-        this->viewPool->dispatchAndClear(xoj::view::TextEditionView::FINALIZATION_REQUEST, this->previousBoundingBox);
-        return;
-    }
-
-    this->updateTextElementContent();
-    if (originalTextElement) {
-        // Modifying a preexisting element
-        this->viewPool->dispatchAndClear(xoj::view::TextEditionView::FINALIZATION_REQUEST, this->previousBoundingBox);
-
-        doc->lock();
-        Layer* layer = this->page->getSelectedLayer();
-        auto [orig, _] = layer->removeElement(this->originalTextElement);
-        auto ptr = this->textElement.get();
-        layer->addElement(std::move(this->textElement));
-        doc->unlock();
-
-        this->page->fireElementChanged(ptr);
-
-        if (orig) [[likely]] {
-            xoj_assert(orig.get() == this->originalTextElement);
-            this->originalTextElement->setInEditing(false);
-            undo->addUndoAction(std::make_unique<TextBoxUndoAction>(this->page, layer, ptr, std::move(orig)));
-        } else {
-            // A warning has already been issued
-            undo->addUndoAction(std::make_unique<InsertUndoAction>(this->page, layer, ptr));
-        }
-        originalTextElement = nullptr;
-    } else {
-        // Creating a new element
-        auto ptr = this->textElement.get();
-        doc->lock();
-        Layer* layer = this->page->getSelectedLayer();
-        layer->addElement(std::move(this->textElement));
-        doc->unlock();
-        this->viewPool->dispatchAndClear(xoj::view::TextEditionView::FINALIZATION_REQUEST, this->previousBoundingBox);
-        this->page->fireElementChanged(ptr);
-        undo->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, ptr));
+    // The view shows the text until the page does
+    this->viewPool->dispatchAndClear(xoj::view::TextEditionView::FINALIZATION_REQUEST, this->previousBoundingBox);
+    if (auto undo = this->session->finish(*this->control->getDocument())) {
+        this->control->getUndoRedoHandler()->addUndoAction(std::move(undo));
     }
 }
 
 void TextEditor::initializeEditionAt(double x, double y) {
-    // Is there already a textfield?
-    Text* text = nullptr;
     std::shared_lock lock(*this->control->getDocument());
+    Text* original = TextSession::findText(this->page, x, y);
 
-    for (auto&& e: this->page->getSelectedLayer()->getElements() | std::views::reverse) {
-        if (e->getType() == ELEMENT_TEXT && e->hasBoundingBoxContaining(x, y)) {
-            text = dynamic_cast<Text*>(e.get());
-            break;
-        }
-    }
-
-    if (text == nullptr) {
+    if (original == nullptr) {
         lock.unlock();
         ToolHandler* h = this->control->getToolHandler();
-        this->textElement = std::make_unique<Text>();
-        this->textElement->setColor(h->getColor());
-        this->textElement->setFont(control->getSettings()->getFont());
-        this->textElement->setTransformation(
-                xoj::util::Matrix::TRANSLATION(x, y - this->textElement->getBoundingBox().height / 2));
-        this->textElement->setAlignment(h->getTextAlignment());
-        this->textElement->setJustify(h->getTextJustify());
-        this->textElement->setFollowPage(h->getTool(TOOL_TEXT).getTextFollowPage());
-        this->textElement->setFlowAroundDrawings(h->getTool(TOOL_TEXT).getTextFlowDrawings());
+        auto text = std::make_unique<Text>();
+        text->setColor(h->getColor());
+        text->setFont(control->getSettings()->getFont());
+        text->setTransformation(
+                xoj::util::Matrix::TRANSLATION(x, y - text->getBoundingBox().height / 2));
+        text->setAlignment(h->getTextAlignment());
+        text->setJustify(h->getTextJustify());
+        text->setFollowPage(h->getTool(TOOL_TEXT).getTextFollowPage());
+        text->setFlowAroundDrawings(h->getTool(TOOL_TEXT).getTextFlowDrawings());
 
 #ifdef ENABLE_AUDIO
         if (auto audioController = control->getAudioController(); audioController && audioController->isRecording()) {
             fs::path audioFilename = audioController->getAudioFilename();
             size_t sttime = audioController->getStartTime();
             size_t milliseconds = (as_unsigned(g_get_monotonic_time() / 1000) - sttime);
-            this->textElement->setTimestamp(milliseconds);
-            this->textElement->setAudioFilename(audioFilename);
+            text->setTimestamp(milliseconds);
+            text->setAudioFilename(audioFilename);
         }
 #endif
-        this->originalTextElement = nullptr;
+        this->session = std::make_unique<TextSession>(this->page, std::move(text), this->getSelectionColor());
     } else {
-        this->originalTextElement = text;
-        this->textElement = text->cloneText();
-        text->setInEditing(true);
+        this->session = std::make_unique<TextSession>(this->page, original, this->getSelectionColor());
         lock.unlock();
 
+        const Text* text = getTextElement();
+
         auto* db = this->control->getActionDatabase();
-        db->setActionState(Action::FONT, this->textElement->getFont().asString().c_str());
-        db->setActionState(Action::TEXT_ALIGNMENT, this->textElement->getAlign());
-        db->setActionState(Action::TEXT_JUSTIFY, this->textElement->getJustify());
-        db->setActionState(Action::TEXT_FOLLOW_PAGE, this->textElement->getFollowPage());
-        db->setActionState(Action::TEXT_FLOW_DRAWINGS, this->textElement->getFlowAroundDrawings());
-        Color c = this->textElement->getColor();
+        db->setActionState(Action::FONT, text->getFont().asString().c_str());
+        db->setActionState(Action::TEXT_ALIGNMENT, text->getAlign());
+        db->setActionState(Action::TEXT_JUSTIFY, text->getJustify());
+        db->setActionState(Action::TEXT_FOLLOW_PAGE, text->getFollowPage());
+        db->setActionState(Action::TEXT_FLOW_DRAWINGS, text->getFlowAroundDrawings());
+        Color c = text->getColor();
         c.alpha = 0xff;
         db->setActionState(Action::TOOL_COLOR, c);
 
-        this->page->fireElementChanged(text);
+        this->page->fireElementChanged(original);
     }
-    this->textElement->updateLayoutContext(*page);
-    this->currentWrapWidth = this->textElement->getVisibleWrap();
-    this->layout = this->textElement->createPangoLayout();
-    this->replaceBufferContent(this->textElement->getText());
+    this->replaceBufferContent(std::string(this->session->getContent()));
     this->updateBoxes();
 }
