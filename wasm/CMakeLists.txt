@@ -20,7 +20,9 @@ set(APP_ID ${PROJECT_NAME})
 set(APP_FOLDER ${PROJECT_NAME})
 set(APP_TITLE ${PROJECT_NAME})
 set(DEV_FILE_FORMAT_VERSION 5)
-set(ENABLE_FLOAT_FROM_CHARS 0)
+# As in the desktop application. Needs libstdc++ 11 or LLVM's libc++ 20. In the browser, g_ascii_strtod is far slower,
+# because the C library there computes with software floating point numbers of 128 bits.
+set(ENABLE_FLOAT_FROM_CHARS 1)
 foreach (name config config-debug config-dev config-features config-git)
     configure_file(${root}/src/${name}.h.in generated/${name}.h ESCAPE_QUOTES @ONLY)
 endforeach ()
