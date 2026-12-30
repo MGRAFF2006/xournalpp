@@ -125,6 +125,7 @@ TextLayout::TextLayout(PangoLayout* src, double width, double spacing, const std
 
 void TextLayout::draw(cairo_t* cr) const {
     if (lines.empty()) {
+        cairo_move_to(cr, 0, 0);
         pango_cairo_show_layout(cr, source.get());
         return;
     }
@@ -132,6 +133,7 @@ void TextLayout::draw(cairo_t* cr) const {
         cairo_move_to(cr, line.x, line.y + line.baseline);
         pango_cairo_show_layout_line(cr, pango_layout_get_line_readonly(line.layout.get(), 0));
     }
+    cairo_new_path(cr);  // Restoring the context keeps the current point, where the next element would start
 }
 
 Text::Boxes TextLayout::getBoxes() const {
