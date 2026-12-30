@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <cstdint>  // for uint64_t
 #include <string>  // for string
 #include <vector>  // for vector
 
@@ -51,12 +52,17 @@ public:
 
     bool isChanged();
     bool isChangedAutosave();
-    /// The last change, only to be compared
-    const UndoAction* getState();
-    void documentAutosaved(const UndoAction* state);
+    struct Position {
+        uint64_t document;  ///< Differs after clearContents()
+        uint64_t revision;  ///< Stands for one content of the document. Never used for another one.
+        uint64_t steps;     ///< Grows with every change, undo and redo
+    };
+    Position getPosition() const { return {document, currentRevision(), steps}; }
+    void documentAutosaved(uint64_t revision);
     void documentSaved();
 
 private:
+    uint64_t currentRevision() const;
     void clearRedo();
     void printContents();
 
@@ -76,13 +82,19 @@ private:
         iterator head;   ///< either end or first undone operation. == next(most recent not-undone operation)
         iterator end;    ///< past the last operation (done or undone alike)
 
-        iterator next(iterator it);  ///< next, going back to operations.begin() if end() is reached
-        iterator prev(iterator it);  ///< prev, going back to std::prev(operations.end()) if at begin()
+        iterator next(iterator it);        ///< next, going back to operations.begin() if end() is reached
+        iterator prev(iterator it);        ///< prev, going back to std::prev(operations.end()) if at begin()
+        const UndoAction* last() const;  ///< most recent not-undone operation, or null
     };
     UndoStack stack;
 
-    UndoAction* savedUndo = nullptr;
-    const UndoAction* autosavedUndo = nullptr;
+    // Addresses of actions would not do, as new actions can get those of deleted ones
+    uint64_t lastRevision = 1;
+    uint64_t oldestRevision = 1;  ///< With everything undone that can be undone
+    uint64_t savedRevision = 1;
+    uint64_t autosavedRevision = 1;
+    uint64_t document = 0;
+    uint64_t steps = 0;
 
     std::vector<UndoRedoListener*> listener;
 

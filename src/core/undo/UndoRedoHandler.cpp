@@ -44,6 +44,13 @@ auto UndoRedoHandler::UndoStack::prev(iterator it) -> iterator {
     return std::prev(it);
 }
 
+auto UndoRedoHandler::UndoStack::last() const -> const UndoAction* {
+    if (head == start) {
+        return nullptr;
+    }
+    return (head == operations.begin() ? operations.back() : *std::prev(head)).get();
+}
+
 UndoRedoHandler::UndoStack::UndoStack():
         operations(std::vector<UndoActionPtr>(UNDO_STACK_MAX_SIZE)),
         start(operations.begin()),
@@ -63,10 +70,7 @@ void UndoRedoHandler::printContents() {
     for (auto it = stack.head; it != stack.end; it = stack.next(it)) {
         printAction(*it, ++n);
     }
-    g_message("savedUndo");
-    if (this->savedUndo) {
-        printAction(this->savedUndo);
-    }
+    g_message("saved revision %" PRIu64 ", current %" PRIu64, savedRevision, currentRevision());
 #endif
 }
 
@@ -83,8 +87,8 @@ void UndoRedoHandler::clearContents() {
 
     stack = UndoStack();
 
-    this->savedUndo = nullptr;
-    this->autosavedUndo = nullptr;
+    oldestRevision = savedRevision = autosavedRevision = ++lastRevision;
+    ++document;
 
     printContents();
 }
@@ -107,6 +111,7 @@ void UndoRedoHandler::undo() {
         return;
     }
 
+    ++steps;
     stack.head = stack.prev(stack.head);
     xoj_assert(*stack.head);
     auto& undoAction = *(*stack.head);
@@ -134,6 +139,7 @@ void UndoRedoHandler::redo() {
     xoj_assert(*stack.head);
     auto& redoAction = *(*stack.head);
     stack.head = stack.next(stack.head);
+    ++steps;
 
     bool redoResult = redoAction.redo(this->control);
 
@@ -164,6 +170,8 @@ void UndoRedoHandler::addUndoAction(UndoActionPtr action) {
     clearRedo();
 
     auto& a = *action;
+    a.revision = ++lastRevision;
+    ++steps;
     *stack.head = std::move(action);
     stack.head = stack.next(stack.head);
     stack.end = stack.head;
@@ -176,6 +184,7 @@ void UndoRedoHandler::addUndoAction(UndoActionPtr action) {
         g_message("addUndoAction()::Delete UndoAction: %p / %s", stack.head->get(),
                   (*stack.head)->getClassName().c_str());
 #endif  // DEBUG_UNDO_TRACE
+        oldestRevision = (*stack.head)->revision;
         stack.head->reset();
     }
 
@@ -222,23 +231,15 @@ void UndoRedoHandler::fireUpdateUndoRedoButtons(const std::vector<PageRef>& page
 
 void UndoRedoHandler::addUndoRedoListener(UndoRedoListener* listener) { this->listener.emplace_back(listener); }
 
-auto UndoRedoHandler::isChanged() -> bool {
-    if (!canUndo()) {
-        return this->savedUndo;
-    }
-
-    return this->savedUndo != stack.prev(stack.head)->get();
+uint64_t UndoRedoHandler::currentRevision() const {
+    const auto* action = stack.last();
+    return action ? action->revision : oldestRevision;
 }
 
-auto UndoRedoHandler::isChangedAutosave() -> bool {
-    if (!canUndo()) {
-        return this->autosavedUndo;
-    }
-    return this->autosavedUndo != stack.prev(stack.head)->get();
-}
+auto UndoRedoHandler::isChanged() -> bool { return savedRevision != currentRevision(); }
 
-const UndoAction* UndoRedoHandler::getState() { return stack.prev(stack.head)->get(); }
+auto UndoRedoHandler::isChangedAutosave() -> bool { return autosavedRevision != currentRevision(); }
 
-void UndoRedoHandler::documentAutosaved(const UndoAction* state) { this->autosavedUndo = state; }
+void UndoRedoHandler::documentAutosaved(uint64_t revision) { autosavedRevision = revision; }
 
-void UndoRedoHandler::documentSaved() { this->savedUndo = stack.prev(stack.head)->get(); }
+void UndoRedoHandler::documentSaved() { savedRevision = currentRevision(); }
