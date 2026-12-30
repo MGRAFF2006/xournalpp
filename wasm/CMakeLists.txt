@@ -1,0 +1,50 @@
+# The document core of Xournal++ without GTK, as a native benchmark and as WebAssembly. See README.md.
+cmake_minimum_required(VERSION 3.20)
+project(xournalpp-core LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if (NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)
+endif ()
+
+set(root ${CMAKE_CURRENT_SOURCE_DIR}/..)
+file(STRINGS core-sources.txt sources)
+list(TRANSFORM sources PREPEND ${root}/)
+
+# What the main build's configure step would write
+set(PROJECT_NAME xournalpp-core)
+set(PROJECT_VERSION 1.4.0+core)
+set(PROJECT_HOMEPAGE_URL https://github.com/xournalpp/xournalpp)
+set(DEV_FILE_FORMAT_VERSION 5)
+set(ENABLE_FLOAT_FROM_CHARS 0)
+foreach (name config config-debug config-dev config-features config-git)
+    configure_file(${root}/src/${name}.h.in generated/${name}.h ESCAPE_QUOTES @ONLY)
+endforeach ()
+
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(DEPS REQUIRED glib-2.0 gio-2.0 cairo pangocairo gdk-pixbuf-2.0 poppler-glib libzip zlib)
+
+add_library(core STATIC ${sources} core.cpp shim/shim.cpp)
+# The stand-ins come first, so that they win over the headers of the desktop application
+target_include_directories(core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/shim ${CMAKE_CURRENT_BINARY_DIR}/generated ${root}/src
+        ${root}/src/core ${root}/src/util/include ${root}/src/util ${DEPS_INCLUDE_DIRS})
+target_compile_options(core PUBLIC -Wno-deprecated-declarations)
+
+add_executable(core-bench bench.cpp)
+if (EMSCRIPTEN)
+    target_compile_options(core PUBLIC -pthread -fwasm-exceptions -msimd128)
+    set(common -pthread -fwasm-exceptions -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB -sSTACK_SIZE=1MB
+            -sPTHREAD_POOL_SIZE=2 "--embed-file=${FONT_DIR}@/usr/share/fonts")
+    target_link_libraries(core-bench core ${DEPS_STATIC_LDFLAGS})
+    # Reads and writes the files of the host, to run in Node
+    target_link_options(core-bench PRIVATE ${common} -sNODERAWFS=1 -sENVIRONMENT=node,worker -sEXIT_RUNTIME=1)
+
+    add_executable(xournalpp-core web.cpp)
+    target_link_libraries(xournalpp-core core ${DEPS_STATIC_LDFLAGS})
+    target_link_options(xournalpp-core PRIVATE ${common} -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web,worker
+            -sEXPORTED_FUNCTIONS=_malloc,_free,_core_open,_core_error,_core_page_width,_core_page_height,_core_page_elements,_core_render,_core_add_stroke,_core_erase,_core_erase_end,_core_undo,_core_redo,_core_save
+            -sEXPORTED_RUNTIME_METHODS=FS,HEAPU8,HEAPF64,ccall,UTF8ToString)
+else ()
+    target_link_libraries(core-bench core ${DEPS_LDFLAGS})
+endif ()
