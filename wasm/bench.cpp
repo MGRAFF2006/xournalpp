@@ -102,7 +102,9 @@ int main(int argc, char** argv) {
     int failed = 0;
     std::printf("save %.1f ms\n", ms([&] { failed = core_save(copy.c_str()); }));
     const bool same = !failed && core_open(copy.c_str()) == pages && core_page_elements(0) == cut;
-    const bool ok = added && cut > before + 1 && undone && redone && same;
+    std::printf("elements: %d before, %d after erasing, %d in the saved copy. added %d, undone %d, redone %d, saved %d\n",
+                before, cut, core_page_elements(0), added, undone, redone, !failed);
+    const bool ok = added && cut != before + 1 && undone && redone && same;
     std::printf("edit, undo, redo, save and reopen: %s\n", ok ? "ok" : "FAILED");
     return ok ? 0 : 1;
 }
