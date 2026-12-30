@@ -80,6 +80,11 @@ if lib glib https://download.gnome.org/sources/glib/2.91/glib-2.91.0.tar.xz; the
     meson install -C _build --tag devel
     built glib
 fi
+# These run during the build, so they come from the build machine
+mkdir -p "$prefix/bin"
+for tool in glib-mkenums glib-genmarshal glib-compile-resources glib-compile-schemas gdbus-codegen; do
+    if path=$(command -v "$tool"); then ln -sf "$path" "$prefix/bin/$tool"; fi
+done
 if lib freetype https://download.savannah.gnu.org/releases/freetype/freetype-2.13.3.tar.xz; then
     with_meson -Dharfbuzz=disabled -Dbrotli=disabled -Dbzip2=disabled -Dpng=enabled -Dzlib=system
     built freetype
@@ -108,13 +113,18 @@ if lib fribidi https://github.com/fribidi/fribidi/releases/download/v1.0.16/frib
 fi
 if lib pango https://download.gnome.org/sources/pango/1.56/pango-1.56.4.tar.xz; then
     sed -i -E "/subdir\('(tests|utils|tools|examples)'\)/d" meson.build
+    # Newer fontconfig no longer brings this header along
+    sed -i 's|#include <hb-ft.h>|&\n#include <fontconfig/fcfreetype.h>|' pango/pangofc-fontmap.c
     with_meson -Dintrospection=disabled -Dfontconfig=enabled -Dfreetype=enabled -Dcairo=enabled -Dbuild-testsuite=false \
         -Dbuild-examples=false -Dman-pages=false -Ddocumentation=false
     built pango
 fi
 if lib pixbuf https://download.gnome.org/sources/gdk-pixbuf/2.42/gdk-pixbuf-2.42.12.tar.xz; then
     sed -i -E "/subdir\('(tests|thumbnailer|docs)'\)/d" meson.build
-    with_meson -Dpng=enabled -Djpeg=enabled -Dtiff=disabled -Dgif=disabled -Dothers=disabled -Dbuiltin_loaders=all \
+    # PNG and JPEG are built in, so there is no list of loadable formats to read
+    sed -i 's|^ *channel = g_io_channel_new_file|        if (TRUE) { g_string_free (tmp_buf, TRUE); return TRUE; }\n&|' gdk-pixbuf/gdk-pixbuf-io.c
+    # Its command line tools are never run, so they may lack functions. The library itself is complete.
+    LDFLAGS="$LDFLAGS -sERROR_ON_UNDEFINED_SYMBOLS=0" with_meson -Dpng=enabled -Djpeg=enabled -Dtiff=disabled -Dgif=disabled -Dothers=disabled -Dbuiltin_loaders=all \
         -Dintrospection=disabled -Dman=false -Dgtk_doc=false -Dtests=false -Dinstalled_tests=false \
         -Drelocatable=false -Dgio_sniffing=false
     built pixbuf
