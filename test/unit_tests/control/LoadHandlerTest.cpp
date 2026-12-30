@@ -1182,12 +1182,12 @@ TEST(ControlLoadHandler, TextPageLayoutSaveAndReopen) {
         text->setFlowAroundDrawings(true);
         text->setTransformation({1.25, 0, 0, 1.25, {100, 100}});
     }
-    page->firePageChanged();
+    page->refreshTextLayout();
     checkSaveAndReload(doc);
 }
 
-/// Saves the document and returns the root element's start tag and the first <text> start tag
-static auto saveAndReadTags(const Document& doc) -> std::pair<std::string, std::string> {
+/// Saves the document and returns the root element's start tag and the first start tag of an element
+static auto saveAndReadTags(const Document& doc, const char* element = "<text") -> std::pair<std::string, std::string> {
     const fs::path outPath = fs::temp_directory_path() / "xournalpp-test-units_fileversion.xopp";
     DeleteFileUponReturn safeguard(outPath);
     SaveHandler saver;
@@ -1205,7 +1205,7 @@ static auto saveAndReadTags(const Document& doc) -> std::pair<std::string, std::
         auto pos = xml.find(start);
         return pos == std::string::npos ? std::string{} : xml.substr(pos, xml.find('>', pos) - pos);
     };
-    return {tag("<xournal"), tag("<text")};
+    return {tag("<xournal"), tag(element)};
 }
 
 TEST(ControlLoadHandler, SavesReleasedFileVersionUnlessNewerContentNeedsMore) {
@@ -1220,7 +1220,7 @@ TEST(ControlLoadHandler, SavesReleasedFileVersionUnlessNewerContentNeedsMore) {
     auto* text = dynamic_cast<Text*>(page->getSelectedLayer()->getElements().front().get());
     ASSERT_TRUE(text);
     text->setFollowPage(true);
-    page->firePageChanged();
+    page->refreshTextLayout();
     const auto [root, tag] = saveAndReadTags(*doc);
     EXPECT_NE(root.find("fileversion=\"5\""), std::string::npos);
     // Xournal++ 1.3 warns, but can still open the file: it refuses texts without these
@@ -1231,4 +1231,21 @@ TEST(ControlLoadHandler, SavesReleasedFileVersionUnlessNewerContentNeedsMore) {
     auto links = loadTestDocument(GET_TESTFILE(u8"load/links-fileversion-5.xopp"));
     ASSERT_TRUE(links);
     EXPECT_NE(saveAndReadTags(*links).first.find("fileversion=\"5\""), std::string::npos);
+}
+
+TEST(ControlLoadHandler, MirroredPicturesStayMirrored) {
+    for (const auto& matrix: {xoj::util::Matrix{12, 0, 0, -12, {50, 90}}, xoj::util::Matrix{-12, 0, 0, 12, {90, 50}},
+                              xoj::util::Matrix{-12, 0, 0, -12, {90, 90}}}) {
+        auto doc = loadTestDocument(GET_TESTFILE(u8"load/image-fileversion-4.xopp"));
+        ASSERT_TRUE(doc);
+        auto* image = dynamic_cast<Image*>(doc->getPage(0)->getSelectedLayer()->getElements().front().get());
+        ASSERT_TRUE(image);
+        image->setTransformation(matrix);
+        EXPECT_NE(saveAndReadTags(*doc).first.find("fileversion=\"5\""), std::string::npos);
+        checkSaveAndReload(doc);
+        // Released versions refuse a picture without its place
+        for (const char* attribute: {" left=\"", " top=\"", " right=\"", " bottom=\""}) {
+            EXPECT_NE(saveAndReadTags(*doc, "<image").second.find(attribute), std::string::npos) << attribute;
+        }
+    }
 }
