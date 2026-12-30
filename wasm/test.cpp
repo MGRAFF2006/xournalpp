@@ -1,0 +1,227 @@
+/*
+ * Tests the C interface of the core: core-test FOLDER-WITH-TEST-FILES PDF
+ *
+ * @license GNU GPLv2 or later
+ */
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "core.h"
+
+static int failures = 0;
+#define CHECK(condition)                                                        \
+    do {                                                                        \
+        if (!(condition)) {                                                     \
+            std::printf("FAILED line %d: %s\n", __LINE__, #condition); \
+            ++failures;                                                         \
+        }                                                                       \
+    } while (0)
+
+struct Area {
+    double x = 0, y = 0, w = 0, h = 0;
+};
+static Area selection() {
+    Area a;
+    core_selection_area(&a.x);
+    return a;
+}
+static bool near(double a, double b) { return std::abs(a - b) < 0.01; }
+static bool same(const Area& a, const Area& b) {
+    return near(a.x, b.x) && near(a.y, b.y) && near(a.w, b.w) && near(a.h, b.h);
+}
+static std::vector<uint8_t> picture(int page) {
+    const int w = static_cast<int>(core_page_width(page)), h = static_cast<int>(core_page_height(page));
+    std::vector<uint8_t> px(static_cast<size_t>(w) * static_cast<size_t>(h) * 4);
+    CHECK(core_render(page, 1, 0, 0, w, h, px.data()) == 0);
+    return px;
+}
+/// Draws only what was reported as changed into an old picture. The result has to be the new one.
+static void expectChangesReported(std::vector<uint8_t> before, int page) {
+    const int w = static_cast<int>(core_page_width(page)), h = static_cast<int>(core_page_height(page));
+    int p;
+    Area a;
+    while (core_take_change(&p, &a.x)) {
+        CHECK(p == page);
+        const int x = std::max(0, static_cast<int>(std::floor(a.x - 2))), y = std::max(0, static_cast<int>(std::floor(a.y - 2)));
+        const int right = std::min(w, static_cast<int>(std::ceil(a.x + a.w + 2)));
+        const int bottom = std::min(h, static_cast<int>(std::ceil(a.y + a.h + 2)));
+        if (right <= x || bottom <= y) {
+            continue;
+        }
+        std::vector<uint8_t> part(static_cast<size_t>(right - x) * static_cast<size_t>(bottom - y) * 4);
+        CHECK(core_render(p, 1, x, y, right - x, bottom - y, part.data()) == 0);
+        for (int row = 0; row < bottom - y; ++row) {
+            std::copy_n(part.begin() + row * (right - x) * 4, (right - x) * 4, before.begin() + ((y + row) * w + x) * 4);
+        }
+    }
+    CHECK(before == picture(page));
+}
+static void forgetChanges() {
+    int p;
+    Area a;
+    while (core_take_change(&p, &a.x)) {}
+}
+static void line(double x1, double y1, double x2, double y2, int tool = CORE_PEN) {
+    std::vector<double> p;
+    for (int i = 0; i <= 20; ++i) {
+        p.insert(p.end(), {x1 + (x2 - x1) * i / 20, y1 + (y2 - y1) * i / 20, tool == CORE_PEN ? 1 + i % 3 : 0.});
+    }
+    CHECK(core_add_stroke(0, p.data(), 21, 0x3333cc, 1.41, tool, 0) == 0);
+}
+
+int main(int argc, char** argv) {
+    std::setvbuf(stdout, nullptr, _IOLBF, 0);
+    if (argc < 3) {
+        return 2;
+    }
+    const std::string files = argv[1], pdf = argv[2];
+    const auto temp = std::filesystem::temp_directory_path() / "xournalpp-core-test";
+    std::filesystem::remove_all(temp);
+    std::filesystem::create_directories(temp);
+
+    CHECK(core_open((temp / "missing.xopp").c_str()) == -1);
+    CHECK(std::string(core_error()) != "");
+
+    // Selecting, changing and undoing on a file with text, pictures and ink
+    CHECK(core_open((files + "/packaged_xopp/suite.xopp").c_str()) > 0);
+    forgetChanges();
+    const int original = core_page_elements(0);
+    auto before = picture(0);
+    line(300, 300, 380, 340);
+    expectChangesReported(before, 0);
+    CHECK(core_page_elements(0) == original + 1);
+
+    CHECK(core_select_at(0, 340, 320, 4) == 1);
+    CHECK(core_selection_only_ink());
+    const Area at = selection();
+    CHECK(core_select_at(0, 340, 420, 1) == 0 || !same(selection(), at));
+
+    const double box[] = {290, 290, 390, 350};
+    CHECK(core_select(0, box, 2, 1) == 1);
+    CHECK(same(selection(), at));
+    const double lasso[] = {280, 280, 400, 280, 400, 360, 280, 360, 280, 281};
+    CHECK(core_select(0, lasso, 5, 0) == 1);
+    CHECK(same(selection(), at));
+
+    before = picture(0);
+    core_selection_lift();
+    expectChangesReported(before, 0);
+    CHECK(core_page_elements(0) == original);
+    core_selection_drop(1, 1, 50, 20, 0);
+    CHECK(core_page_elements(0) == original + 1);
+    CHECK(same(selection(), {at.x + 50, at.y + 20, at.w, at.h}));
+    core_selection_lift();
+    core_selection_drop(1, 1, 0, 0, 0);  // put down where it was
+    CHECK(same(selection(), {at.x + 50, at.y + 20, at.w, at.h}));
+    core_undo();
+    CHECK(core_select(0, box, 2, 1) == 1 && same(selection(), at));
+
+    // Twice as large, with the upper left corner of the frame where it is
+    core_selection_drop(2, 2, at.x * (1 - 2), at.y * (1 - 2), 0);
+    Area large = selection();
+    CHECK(near(large.x, at.x) && near(large.y, at.y) && std::abs(large.w - 2 * at.w) < 6);
+    before = picture(0);
+    core_undo();
+    expectChangesReported(before, 0);
+    CHECK(core_select(0, box, 2, 1) == 1 && std::abs(selection().w - at.w) < 0.5);
+
+    core_selection_drop(1, 1, 0, 0, M_PI / 2);
+    CHECK(near(selection().x + selection().w / 2, at.x + at.w / 2) && std::abs(selection().w - at.h) < 1);
+    core_undo();
+
+    CHECK(core_select(0, box, 2, 1) == 1);
+    before = picture(0);
+    core_selection_color(0xff0000);
+    expectChangesReported(before, 0);
+    core_selection_duplicate(30, 30);
+    CHECK(core_page_elements(0) == original + 2 && same(selection(), {at.x + 30, at.y + 30, at.w, at.h}));
+    core_selection_delete();
+    CHECK(core_page_elements(0) == original + 1 && core_selected() == 0);
+    core_undo();
+    core_undo();
+    core_undo();
+    CHECK(core_page_elements(0) == original + 1);
+
+    // Everything at once, also text and pictures
+    CHECK(core_select_all(0) > 0);
+    before = picture(0);
+    core_selection_drop(1, 1, 10, 10, 0);
+    CHECK(before != picture(0));
+    forgetChanges();
+    core_undo();
+    CHECK(before == picture(0));
+
+    // The eraser reports what it touches
+    before = picture(0);
+    forgetChanges();
+    for (int i = 0; i < 12; ++i) {
+        core_erase(0, 340, 290 + 5 * i, 4, 0);
+    }
+    core_erase_end();
+    expectChangesReported(before, 0);
+    CHECK(core_page_elements(0) >= original + 2);  // it may also cut what was there before
+    before = picture(0);
+    core_undo();
+    expectChangesReported(before, 0);
+    while (core_can_undo()) {
+        core_undo();
+    }
+    CHECK(core_page_elements(0) == original && core_can_redo());
+
+    // A selection that is being dragged is part of the saved file
+    line(300, 300, 380, 340);
+    CHECK(core_select_at(0, 340, 320, 4) == 1);
+    core_selection_lift();
+    CHECK(core_save_copy((temp / "lifted.xopp").c_str()) == 0);
+    CHECK(core_open((temp / "lifted.xopp").c_str()) > 0 && core_page_elements(0) == original + 1);
+
+    // A clean shape
+    CHECK(core_open((files + "/packaged_xopp/suite.xopp").c_str()) > 0);
+    std::vector<double> square;
+    const double corners[][2] = {{100, 100}, {201, 99}, {200, 202}, {99, 200}, {100, 101}};
+    for (int c = 0; c < 4; ++c) {
+        for (int i = 0; i < 20; ++i) {
+            square.insert(square.end(), {corners[c][0] + (corners[c + 1][0] - corners[c][0]) * i / 20,
+                                         corners[c][1] + (corners[c + 1][1] - corners[c][1]) * i / 20, 0});
+        }
+    }
+    CHECK(core_add_stroke(0, square.data(), 80, 0, 1.41, CORE_PEN, 1) == 0 && core_recognized());
+
+    // A PDF to write on, saved as one file that opens again on its own
+    const int pages = core_open(pdf.c_str());
+    CHECK(pages > 0);
+    CHECK(std::string(core_missing_pdf()).empty());
+    const auto page = picture(0);
+    line(50, 60, 200, 90, CORE_HIGHLIGHTER);
+    const auto marked = picture(0);
+    CHECK(page != marked);
+    const auto copy = temp / "sub" / "copy.xopp";
+    std::filesystem::create_directories(copy.parent_path());
+    CHECK(core_save_copy(copy.c_str()) == 0);
+    CHECK(std::distance(std::filesystem::directory_iterator(copy.parent_path()), {}) == 1);
+    CHECK(core_open(copy.c_str()) == pages && core_page_elements(0) == 1);
+    if (*core_error()) {
+        std::printf("%s\n", core_error());
+    }
+    CHECK(picture(0) == marked);
+    // And once more from the package
+    CHECK(core_save_copy((temp / "sub" / "again.xopp").c_str()) == 0);
+    CHECK(core_open((temp / "sub" / "again.xopp").c_str()) == pages && picture(0) == marked);
+
+    // As kept on the device: the PDF beside the file, written once
+    CHECK(core_save((temp / "draft.xopp").c_str()) == 0);
+    CHECK(std::filesystem::exists(temp / "draft.xopp.bg.pdf"));
+    CHECK(core_open((temp / "draft.xopp").c_str()) == pages && picture(0) == marked);
+    // The PDF is gone and comes back
+    std::filesystem::rename(temp / "draft.xopp.bg.pdf", temp / "other.pdf");
+    CHECK(core_open((temp / "draft.xopp").c_str()) == pages && !std::string(core_missing_pdf()).empty());
+    CHECK(picture(0) != marked);
+    CHECK(core_set_pdf((temp / "other.pdf").c_str()) == 0 && picture(0) == marked);
+
+    std::filesystem::remove_all(temp);
+    std::printf(failures ? "%d checks failed\n" : "all checks passed\n", failures);
+    return failures ? 1 : 0;
+}

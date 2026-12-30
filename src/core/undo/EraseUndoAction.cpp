@@ -58,7 +58,7 @@ void EraseUndoAction::finalize() {
         }
     }
 
-    this->page->firePageChanged(/*documentAlreadyLocked=*/true);
+    this->page->firePageChanged();
 }
 
 auto EraseUndoAction::getText() -> std::string { return _("Erase stroke"); }

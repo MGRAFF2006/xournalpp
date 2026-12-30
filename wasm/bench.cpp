@@ -83,7 +83,7 @@ int main(int argc, char** argv) {
     for (int i = 0; i < 40; ++i) {
         pts.insert(pts.end(), {60. + 8 * i, 100. + 3 * i, 1. + .5 * std::sin(i)});
     }
-    std::printf("add stroke %.2f ms\n", ms([&] { core_add_stroke(0, pts.data(), 40, 0x3333cc, 1.41, 0); }));
+    std::printf("add stroke %.2f ms\n", ms([&] { core_add_stroke(0, pts.data(), 40, 0x3333cc, 1.41, CORE_PEN, 0); }));
     const bool added = core_page_elements(0) == before + 1;
     std::vector<double> steps;
     for (int i = 0; i < 40; ++i) {

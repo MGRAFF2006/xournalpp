@@ -6,6 +6,7 @@ src/core/control/shaperecognizer/Inertia.cpp
 src/core/control/shaperecognizer/RecoSegment.cpp
 src/core/control/shaperecognizer/ShapeRecognizer.cpp
 src/core/control/tools/EraseHandler.cpp
+src/core/control/tools/Selector.cpp
 src/core/control/xml/Attribute.cpp
 src/core/control/xml/DoubleArrayAttribute.cpp
 src/core/control/xml/DoubleAttribute.cpp
@@ -60,10 +61,14 @@ src/core/pdf/popplerapi/PopplerGlibAction.cpp
 src/core/pdf/popplerapi/PopplerGlibDocument.cpp
 src/core/pdf/popplerapi/PopplerGlibPage.cpp
 src/core/pdf/popplerapi/PopplerGlibPageBookmarkIterator.cpp
+src/core/undo/ColorUndoAction.cpp
 src/core/undo/DeleteUndoAction.cpp
 src/core/undo/EraseUndoAction.cpp
+src/core/undo/GroupUndoAction.cpp
 src/core/undo/InsertUndoAction.cpp
 src/core/undo/MoveUndoAction.cpp
+src/core/undo/RotateUndoAction.cpp
+src/core/undo/ScaleUndoAction.cpp
 src/core/undo/UndoAction.cpp
 src/core/undo/UndoRedoHandler.cpp
 src/core/view/DocumentView.cpp
@@ -92,6 +97,7 @@ src/core/view/background/PlainBackgroundView.cpp
 src/core/view/background/RuledBackgroundView.cpp
 src/core/view/background/StavesBackgroundView.cpp
 src/core/view/background/TransparentCheckerboardBackgroundView.cpp
+src/core/view/overlays/SelectorView.cpp
 src/util/Assert.cpp
 src/util/Color.cpp
 src/util/ElementRange.cpp
