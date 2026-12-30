@@ -5,6 +5,7 @@
 #include "../dialog/GtkTest.h"
 #include "control/Control.h"
 #include "control/ToolHandler.h"
+#include "control/settings/Settings.h"
 #include "control/tools/TextEditor.h"
 #include "control/zoom/ZoomControl.h"
 #include "gui/GladeSearchpath.h"
@@ -27,9 +28,9 @@ class TextNavigation: public GtkTest {
         GladeSearchpath paths;
         paths.addSearchDirectory(GET_UI_FOLDER);
         paths.addSearchDirectory(GET_GENERATED_RESOURCES);
-        Control control(G_APPLICATION(app), &paths, true);
+        Control control(G_APPLICATION(app), &paths);
         MainWindow window(&paths, &control, app);
-        control.initWindow(&window);
+        control.initWindow(&window, true);
         control.enableAutosave(false);
         window.populate(&paths);
         auto page = std::make_shared<XojPage>(900, 1600);
@@ -42,7 +43,7 @@ class TextNavigation: public GtkTest {
         auto* widget = view->getWidget();
         auto* zoom = control.getZoomControl();
         zoom->setZoomFitMode(false);
-        zoom->setZoomStepScroll(0.01);
+        control.getSettings()->setZoomStepScroll(1);  // percent
         zoom->startZoomSequence({200, 200});
         zoom->zoomSequenceChange(2, false);
         zoom->endZoomSequence();
