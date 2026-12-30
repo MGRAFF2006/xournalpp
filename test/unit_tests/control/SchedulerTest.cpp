@@ -6,9 +6,10 @@
  * @license GNU GPLv2 or later
  */
 
+#include <atomic>
 #include <chrono>
-#include <future>
 #include <functional>
+#include <future>
 #include <utility>
 #include <vector>
 
@@ -54,4 +55,16 @@ TEST(Scheduler, drawsPagesOnScreenBeforeNeighbours) {
     ASSERT_EQ(all.get_future().wait_for(std::chrono::seconds(10)), std::future_status::ready);
     scheduler.stop();
     EXPECT_EQ(order, (std::vector<int>{4, 5, 2, 3, 6, 7}));
+}
+
+TEST(Scheduler, stopsAtAnyMoment) {
+    // Hung now and then when stopped just before the thread began to wait for jobs
+    for (int i = 0; i < 3000; ++i) {
+        Scheduler scheduler;
+        scheduler.start();
+        for (int spin = 0; spin < i % 100 * 50; ++spin) {
+            std::atomic_signal_fence(std::memory_order_seq_cst);
+        }
+        scheduler.stop();
+    }
 }
