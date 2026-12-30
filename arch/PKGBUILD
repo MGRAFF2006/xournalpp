@@ -1,0 +1,38 @@
+# Xournal++ with Mathis's improvements, beside the official package: own command, application id and settings.
+# Build from a checkout: cd arch && makepkg
+pkgname=xournalpp-plus
+pkgver=1.4.0.r0
+pkgrel=1
+pkgdesc='Xournal++ with page-aligned text, text flow around drawings and smoother navigation'
+url='https://github.com/MGRAFF2006/xournalpp'
+license=('GPL-2.0-or-later')
+arch=('x86_64')
+depends=('gtk3' 'poppler-glib' 'libxml2' 'portaudio' 'libsndfile' 'lua' 'libzip' 'gtksourceview4' 'qpdf' 'librsvg')
+optdepends=('texlive-latexextra: LaTeX formulas')
+makedepends=('git' 'cmake' 'ninja' 'help2man')
+options=('!debug')
+
+pkgver() {
+    cd "$startdir/.."
+    printf '1.4.0.r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short=8 HEAD)"
+}
+
+build() {
+    cmake -S "$startdir/.." -B build -G Ninja -Wno-dev \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/opt/xournalpp-plus \
+        -DENABLE_CPPTRACE=OFF \
+        -DAPP_ID=io.github.mgraff2006.XournalppPlus \
+        -DAPP_FOLDER=xournalpp-plus \
+        -DAPP_TITLE='Xournal++ Plus'
+    cmake --build build
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+    install -d "$pkgdir/usr/bin"
+    ln -s /opt/xournalpp-plus/bin/xournalpp "$pkgdir/usr/bin/xournalpp-plus"
+    install -Dm644 "$startdir/../ui/pixmaps/com.github.xournalpp.xournalpp.svg" \
+        "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.mgraff2006.XournalppPlus.svg"
+    install -Dm644 "$startdir/io.github.mgraff2006.XournalppPlus.desktop" -t "$pkgdir/usr/share/applications"
+}

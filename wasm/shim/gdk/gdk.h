@@ -5,6 +5,8 @@
  */
 #pragma once
 
+#include <cstdint>  // upstream relies on GTK bringing uint8_t along
+
 #include <cairo.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <glib-object.h>

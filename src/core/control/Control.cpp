@@ -2112,7 +2112,7 @@ void Control::updateWindowTitle() {
     }
     this->doc->unlock_shared();
 
-    title += " - Xournal++";
+    title += std::string(" - ") + APP_TITLE;
 
     gtk_window_set_title(getGtkWindow(), title.c_str());
 }

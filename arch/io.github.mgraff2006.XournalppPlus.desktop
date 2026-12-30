@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Xournal++ Plus
+GenericName=Note-taking application
+Comment=Take handwritten notes
+Exec=xournalpp-plus %f
+StartupWMClass=io.github.mgraff2006.XournalppPlus
+StartupNotify=true
+Terminal=false
+Icon=io.github.mgraff2006.XournalppPlus
+Categories=Office;GNOME;GTK
+# No MimeType, so that .xopp and .pdf files keep opening in the program they open in now

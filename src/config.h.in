@@ -19,6 +19,21 @@
 constexpr auto PROJECT_NAME = "@PROJECT_NAME@";
 
 /**
+ * Application id: a running instance is found by it, so builds installed side by side need different ones
+ */
+constexpr auto APP_ID = "@APP_ID@";
+
+/**
+ * Name of the folders holding settings, cache, data and state
+ */
+#define APP_FOLDER "@APP_FOLDER@"
+
+/**
+ * Name shown in window titles
+ */
+constexpr auto APP_TITLE = "@APP_TITLE@";
+
+/**
  * Project version number
  */
 constexpr auto PROJECT_VERSION = "@PROJECT_VERSION@";

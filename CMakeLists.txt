@@ -313,6 +313,11 @@ mark_as_advanced(FORCE
         DEBUG_INPUT DEBUG_RECOGNIZER DEBUG_SHEDULER DEBUG_SHOW_ELEMENT_BOUNDS DEBUG_SHOW_REPAINT_BOUNDS DEBUG_SHOW_PAINT_BOUNDS DEBUG_UNDO_TRACE
         )
 
+# Identity. Change these to install a build beside the official Xournal++.
+set(APP_ID "com.github.xournalpp.xournalpp" CACHE STRING "Application id")
+set(APP_FOLDER "xournalpp" CACHE STRING "Name of the settings, cache, data and state folders")
+set(APP_TITLE "Xournal++" CACHE STRING "Name shown in window titles")
+
 # Advanced development config
 set(DEV_TOOLBAR_CONFIG "toolbar.ini" CACHE STRING "Toolbar config file name")
 set(DEV_SETTINGS_XML_FILE "settings.xml" CACHE STRING "Settings file name")
