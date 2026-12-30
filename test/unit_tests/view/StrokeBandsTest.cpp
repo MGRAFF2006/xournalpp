@@ -76,3 +76,16 @@ TEST(StrokeBands, orderMattersForOverlappingAndTranslucentStrokes) {
     }
     expectSame(page);
 }
+
+TEST(StrokeBands, squareEndsReachIntoTheNextBand) {
+    auto page = std::make_shared<XojPage>(300, 256);
+    for (int i = 0; i < 300; ++i) {
+        auto s = std::make_unique<Stroke>();
+        s->setStrokeCapStyle(StrokeCapStyle::SQUARE);
+        s->setWidth(20);
+        s->addPoint(Point(3 + i % 200, 13 + i % 150));
+        s->addPoint(Point(43 + i % 200, 53 + i % 150));
+        page->getSelectedLayer()->addElement(std::move(s));
+    }
+    expectSame(page);
+}

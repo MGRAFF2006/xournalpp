@@ -23,7 +23,9 @@ void drawVisible(std::span<const Stroke* const> strokes, const xoj::view::Contex
     double minX, minY, maxX, maxY;
     cairo_clip_extents(ctx.cr, &minX, &minY, &maxX, &maxY);
     for (const Stroke* s: strokes) {
-        if (s->intersectsArea(minX, minY, maxX - minX, maxY - minY)) {
+        // Square caps reach out of the bounding box
+        const double w = s->getStrokeCapStyle() == StrokeCapStyle::SQUARE ? s->getWidth() : 0;
+        if (s->intersectsArea(minX - w, minY - w, maxX - minX + 2 * w, maxY - minY + 2 * w)) {
             xoj::view::StrokeView(s).draw(ctx);
         }
     }
