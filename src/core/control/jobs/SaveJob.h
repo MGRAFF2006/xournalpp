@@ -37,6 +37,10 @@ protected:
     void afterRun() override;
 
 private:
+    void hintAtOldVersions();
+
+private:
+    bool forNewerVersions = false;
     std::string lastError;
     /// Called after saving, with boolean parameter true on success, false on failure (error)
     std::function<void(bool)> callback;

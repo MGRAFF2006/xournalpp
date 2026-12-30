@@ -7,6 +7,7 @@
 
 #include "control/Control.h"              // for Control
 #include "control/jobs/BlockingJob.h"     // for BlockingJob
+#include "control/settings/Settings.h"    // for Settings, SElement
 #include "control/xojfile/SaveHandler.h"  // for SaveHandler
 #include "model/Document.h"               // for Document
 #include "model/PageRef.h"                // for PageRef
@@ -40,8 +41,25 @@ void SaveJob::afterRun() {
         callback(false);
     } else {
         this->control->resetSavedStatus();
+        hintAtOldVersions();
         callback(true);
     }
+}
+
+void SaveJob::hintAtOldVersions() {
+    auto& hints = control->getSettings()->getCustomElement("hints");
+    bool shown = false;
+    hints.getBool("newerFileVersion", shown);
+    if (!forNewerVersions || shown) {
+        return;
+    }
+    hints.setBool("newerFileVersion", true);
+    control->getSettings()->customSettingsChanged();
+    XojMsgBox::showMessageToUser(control->getGtkWindow(), _("Your notes are saved."),
+                                 _("They contain something that Xournal++ 1.3.8 and older do not know, such as text that "
+                                   "breaks its lines by itself. These versions show a warning, and long lines run off "
+                                   "the page there. Export a PDF for them.\n\nThis hint appears only once."),
+                                 GTK_MESSAGE_INFO);
 }
 
 void SaveJob::updatePreview(Control* control) {
@@ -105,6 +123,7 @@ auto SaveJob::save() -> bool {
 
     h.prepareSave(doc, target);
     doc->unlock_shared();
+    this->forNewerVersions = h.isForNewerVersions();
 
     auto const createBackup = doc->shouldCreateBackupOnSave();
 

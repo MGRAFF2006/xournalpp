@@ -5,6 +5,16 @@
 
 <img src="readme/main.png" width=550px% title="Xournal++ on GNU/Linux"/>
 
+## This fork
+
+This is a personal version with some additions, installed as `xournalpp-plus` beside the official one (`arch/`). It also
+brings Xournal++ to tablets and the web (`wasm/`, `web/`).
+
+**Notes and Xournal++ 1.3.8 or older.** Most notes open there as usual. Typed text that follows the lines of the page,
+flows around drawings or has a width does not: these versions show a warning and do not break its lines, so that long
+text runs off the right edge. Nothing is missing in the file, but keep the original if you save it there, and use a PDF
+to pass such notes on.
+
 ## Translations
 
 Would you like to see Xournal++ in your own language? Translators are welcome to contribute to Xournal++.
