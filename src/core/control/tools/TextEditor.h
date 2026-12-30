@@ -217,8 +217,7 @@ private:
     std::unique_ptr<FlyingClickableIcon> moveIcon;
     std::unique_ptr<FlyingClickableIcon> extendIcon;
 
-    mutable double
-            currentWrapWidth;  ///< Wrap width. May differ from textElement->getWrap() while resizing the text area
+    mutable double currentWrapWidth;  ///< Differs from textElement->getVisibleWrap() while resizing the text area
 
     /**
      * (The virtual cursor is used when moving the cursor vertically (e.g. pressing up arrow), to get a good "vertical

@@ -11,7 +11,8 @@
 
 #pragma once
 
-#include <string>  // for string
+#include <optional>  // for optional
+#include <string>    // for string
 #include <vector>
 
 #include <pango/pango.h>
@@ -58,8 +59,10 @@ public:
     bool getFollowPage() const { return followPage; }
     void setFlowAroundDrawings(bool enabled);
     bool getFlowAroundDrawings() const { return flowAroundDrawings; }
-    /// Top left corner after the page's ruling and margins moved the text
-    xoj::util::Point<double> getVisibleOrigin() const;
+    /// Top left corner after the page's ruling and margins moved the text. Does not need updateLayoutContext().
+    xoj::util::Point<double> getVisibleOrigin(const XojPage& page) const;
+    /// Wrapping width as displayed: the page's if it gives one, or else getWrap()
+    inline double getVisibleWrap() const { return pageLayout.width.value_or(wrapWidth); }
     /// Refresh derived geometry after page edits; never stores a pointer to the page.
     bool updateLayoutContext(const XojPage& page);
 
@@ -118,8 +121,21 @@ private:
 
     bool followPage = false;
     bool flowAroundDrawings = false;
-    double lineSpacing = 0;
-    xoj::util::Point<double> layoutOffset;
-    std::vector<xoj::util::Rectangle<double>> obstacles;
+
+    /**
+     * What the page makes of this text, in Text element coordinates. Derived from the page and the values above, which
+     * it never changes. The same input always gives the same result.
+     */
+    struct PageLayout {
+        double lineSpacing = 0;
+        xoj::util::Point<double> offset;
+        std::optional<double> width;  ///< Used instead of wrapWidth
+        std::vector<xoj::util::Rectangle<double>> obstacles;
+
+        bool operator==(const PageLayout& other) const = default;
+    };
+    PageLayout computePageLayout(const XojPage& page) const;
+
+    PageLayout pageLayout;  ///< Only updateLayoutContext() takes over changes of the page
     bool inEditing = false;
 };

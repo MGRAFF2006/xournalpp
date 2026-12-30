@@ -58,7 +58,7 @@ protected:
     static std::string getColorStr(Color c, unsigned char alpha = 0xff);
 
     virtual void visitPage(XmlNode* root, ConstPageRef p, const Document* doc, int id, const fs::path& target);
-    virtual void visitLayer(XmlNode* page, const Layer* l);
+    virtual void visitLayer(XmlNode* page, const Layer* l, const XojPage& p);
     virtual void visitImage(XmlImageNode* image, const Image* i);
     virtual void visitStroke(XmlPointNode* stroke, const Stroke* s);
 

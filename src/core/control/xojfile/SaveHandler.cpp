@@ -204,7 +204,7 @@ void SaveHandler::visitImage(XmlImageNode* image, const Image* i) {
     }
 }
 
-void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
+void SaveHandler::visitLayer(XmlNode* page, const Layer* l, const XojPage& p) {
     auto* layer = new XmlNode(TAG_NAMES[TagType::LAYER]);
     page->addChild(layer);
     if (l->hasName()) {
@@ -234,7 +234,9 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
                 t->getAlign() != TextAlignment::LEFT || t->getJustify()) {
                 this->needsCurrentFileVersion = true;
             }
-            if (isMatrixHomogeneousScaling(*t) && !pageLayout) {
+            // The size may only take over the scale if there is no width that would have to follow
+            const bool scaledWidth = t->getWrap() != Text::NO_WRAP && t->getTransformation().xx != 1.;
+            if (isMatrixHomogeneousScaling(*t) && !pageLayout && !scaledWidth) {
                 // Save as file version 4 for backward compatibility
                 text->setAttrib(xoj::xml_attrs::SIZE_STR, t->getTransformation().xx * f.getSize());
                 const auto& origin = t->getTransformation().shift;
@@ -244,7 +246,7 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l) {
                 text->setAttrib(xoj::xml_attrs::SIZE_STR, f.getSize());
                 text->setAttrib(xoj::xml_attrs::MATRIX_STR, makeMatrixVector(*t));
                 // Released versions refuse a text without these. We ignore them, as there is a matrix.
-                const auto origin = t->getVisibleOrigin();
+                const auto origin = t->getVisibleOrigin(p);
                 text->setAttrib(xoj::xml_attrs::X_COORD_STR, origin.x);
                 text->setAttrib(xoj::xml_attrs::Y_COORD_STR, origin.y);
             }
@@ -414,7 +416,7 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
     }
 
     for (const Layer* l: p->getLayersView()) {
-        visitLayer(page, l);
+        visitLayer(page, l, *p);
     }
 }
 

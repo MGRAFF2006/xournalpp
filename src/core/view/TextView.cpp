@@ -51,5 +51,5 @@ void TextView::draw(const Context& ctx) const {
     const std::string& content = text->getText();
     pango_layout_set_text(layout.get(), content.c_str(), static_cast<int>(content.length()));
 
-    text->createLayout(layout.get(), text->getWrap()).draw(ctx.cr);
+    text->createLayout(layout.get(), text->getVisibleWrap()).draw(ctx.cr);
 }
