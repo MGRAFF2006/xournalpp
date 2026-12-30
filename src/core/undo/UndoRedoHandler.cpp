@@ -237,6 +237,8 @@ auto UndoRedoHandler::isChangedAutosave() -> bool {
     return this->autosavedUndo != stack.prev(stack.head)->get();
 }
 
-void UndoRedoHandler::documentAutosaved() { this->autosavedUndo = stack.prev(stack.head)->get(); }
+const UndoAction* UndoRedoHandler::getState() { return stack.prev(stack.head)->get(); }
+
+void UndoRedoHandler::documentAutosaved(const UndoAction* state) { this->autosavedUndo = state; }
 
 void UndoRedoHandler::documentSaved() { this->savedUndo = stack.prev(stack.head)->get(); }

@@ -51,7 +51,9 @@ public:
 
     bool isChanged();
     bool isChangedAutosave();
-    void documentAutosaved();
+    /// The last change, only to be compared
+    const UndoAction* getState();
+    void documentAutosaved(const UndoAction* state);
     void documentSaved();
 
 private:
@@ -80,7 +82,7 @@ private:
     UndoStack stack;
 
     UndoAction* savedUndo = nullptr;
-    UndoAction* autosavedUndo = nullptr;
+    const UndoAction* autosavedUndo = nullptr;
 
     std::vector<UndoRedoListener*> listener;
 

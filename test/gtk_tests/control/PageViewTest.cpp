@@ -5,6 +5,7 @@
 #include "../dialog/GtkTest.h"
 #include "control/Control.h"
 #include "control/ToolHandler.h"
+#include "control/jobs/AutosaveJob.h"
 #include "control/layer/LayerController.h"
 #include "control/tools/TextEditor.h"
 #include "gui/GladeSearchpath.h"
@@ -18,7 +19,9 @@
 #include "model/Stroke.h"
 #include "model/Text.h"
 #include "model/XojPage.h"
+#include "undo/InsertUndoAction.h"
 #include "undo/UndoRedoHandler.h"
+#include "util/PathUtil.h"
 
 class PageViewTest: public GtkTest {
 protected:
@@ -188,3 +191,37 @@ class PrintDialog: public PageViewTest {
     }
 };
 TEST_F(PrintDialog, LeavesTheDocumentUsable) {}
+
+class AutosaveWithTakenElements: public PageViewTest {
+    void check() override {
+        const auto folder = Util::getTmpDirSubfolder("autosave-test");
+        const auto file = folder / ".note.autosave.xopp";
+        fs::remove(file);
+        control->getDocument()->setFilepath(folder / "note.xopp");
+        auto* undo = control->getUndoRedoHandler();
+        undo->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, addDrawing(layer, 100, 300)));
+        ASSERT_TRUE(undo->isChangedAutosave());
+
+        // The tool takes the drawing after the job was queued
+        auto* job = new AutosaveJob(control);
+        control->selectTool(TOOL_VERTICAL_SPACE);
+        view->onButtonPressEvent(at(300, 200));
+        ASSERT_EQ(layer->getElementsView().size(), 0);
+        job->execute();
+        settle();
+        EXPECT_FALSE(fs::exists(file));
+        view->onSequenceCancelEvent(at(0, 0).deviceId);
+        EXPECT_EQ(layer->getElementsView().size(), 1);
+        job->unref();
+        EXPECT_TRUE(undo->isChangedAutosave()) << "it has to be tried again";
+
+        job = new AutosaveJob(control);
+        job->execute();
+        settle();
+        job->unref();
+        EXPECT_TRUE(fs::exists(file));
+        EXPECT_FALSE(undo->isChangedAutosave());
+        fs::remove(file);
+    }
+};
+TEST_F(AutosaveWithTakenElements, KeepsTheOldFile) {}

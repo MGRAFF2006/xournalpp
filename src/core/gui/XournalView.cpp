@@ -673,6 +673,7 @@ void XournalView::setSelection(EditSelection* selection) {
     }
 
     GTK_XOURNAL(this->widget.get())->selection = selection;
+    elementsTaken();
     control->clipboardCutCopyEnabled(true);
 
     bool canChangeSize = false;

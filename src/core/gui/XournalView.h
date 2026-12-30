@@ -94,6 +94,9 @@ public:
     void endVerticalSpaceAllPages() const;
     /// Whether a selection or the vertical space tool holds elements, which are in no layer meanwhile
     bool holdsElements() const;
+    /// How often one of them took elements
+    size_t getTakenCount() const { return takenCount; }
+    void elementsTaken() { ++takenCount; }
 
     int getDisplayWidth() const;
     int getDisplayHeight() const;
@@ -188,6 +191,7 @@ private:
     Control* control = nullptr;
 
     size_t currentPage = 0;
+    size_t takenCount = 0;
     size_t lastSelectedPage = npos;
 
     std::unique_ptr<PdfCache> cache;
