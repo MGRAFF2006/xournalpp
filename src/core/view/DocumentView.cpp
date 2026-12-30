@@ -1,6 +1,5 @@
 #include "DocumentView.h"
 
-#include <map>
 #include <memory>  // for __shared_ptr_access, uni...
 #include <vector>  // for vector
 
@@ -113,37 +112,6 @@ void DocumentView::drawPage(ConstPageRef page, cairo_t* cr, bool dontRenderEditi
         } else {
             xoj::view::LayerView(layer).draw(context);
         }
-    }
-
-    finializeDrawing();
-}
-
-
-void DocumentView::drawLayersOfPage(const LayerRangeVector& layerRange, ConstPageRef page, cairo_t* cr,
-                                    bool dontRenderEditingStroke, xoj::view::BackgroundFlags flags) {
-    initDrawing(page, cr, dontRenderEditingStroke);
-
-    drawBackground(flags);
-
-    size_t layerCount = page->getLayerCount();
-    std::map<size_t, const Layer*> visibleLayers;
-
-    for (LayerRangeEntry e: layerRange) {
-        auto last = e.last;
-        if (last >= layerCount) {
-            last = layerCount - 1;
-        }
-        for (size_t x = e.first; x <= last; x++) {
-            visibleLayers[x] = page->getLayersView()[x];
-        }
-    }
-
-    xoj::view::Context context{cr, (xoj::view::NonAudioTreatment)this->markAudioStroke,
-                               (xoj::view::EditionTreatment) !this->dontRenderEditingStroke, xoj::view::NORMAL_COLOR,
-                               page->getHighlighterOperator()};
-    for (auto&& [_, l]: visibleLayers) {
-        xoj::view::LayerView layerView(l);
-        layerView.draw(context);
     }
 
     finializeDrawing();

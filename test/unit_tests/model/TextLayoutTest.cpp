@@ -211,7 +211,7 @@ TEST(TextLayout, AlwaysEndsBelowASlantedDrawing) {
         const double bottom = stroke->getBoundingBox().y + stroke->getBoundingBox().height;
         page.getSelectedLayer()->addElement(std::move(stroke));
         page.refreshTextLayout();
-        EXPECT_GT(text.getVisibleOrigin().y + static_cast<double>(text.createLayout().indexToPos(0).y) / PANGO_SCALE,
+        EXPECT_GT(text.getOrigin().y + static_cast<double>(text.createLayout().indexToPos(0).y) / PANGO_SCALE,
                   bottom - 1);
     }
 }
@@ -246,8 +246,16 @@ TEST(TextLayout, BreaksRowsWherePangoDoes) {
             for (int i = 0; auto* line = pango_layout_get_line_readonly(source.get(), i); ++i) {
                 expected.push_back(line->start_index);
             }
-            EXPECT_EQ(rowStarts(TextLayout(source.get(), width, 24, {}), content), expected)
-                    << content.substr(0, 20) << " at width " << width;
+            const TextLayout layout(source.get(), width, 24, {});
+            EXPECT_EQ(rowStarts(layout, content), expected) << content.substr(0, 20) << " at width " << width;
+            for (size_t row = 0; row < expected.size(); ++row) {
+                const int middle =
+                        expected[row] + pango_layout_get_line_readonly(source.get(), static_cast<int>(row))->length / 2;
+                PangoRectangle pos;
+                pango_layout_index_to_pos(source.get(), middle, &pos);
+                EXPECT_NEAR(layout.indexToPos(middle).x, pos.x, 0.1 * PANGO_SCALE);
+                EXPECT_EQ(layout.indexToPos(middle).y, static_cast<int>(row) * 24 * PANGO_SCALE);
+            }
         }
     }
 }
@@ -264,8 +272,73 @@ TEST(TextLayout, LongParagraphsStayQuick) {
     pango_layout_set_text(source.get(), content.c_str(), -1);
     const auto start = std::chrono::steady_clock::now();
     TextLayout layout(source.get(), 24, 24, {});
-    // Shaping the rest of the paragraph for every row took minutes
-    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(20));
+    // Shaping the rest of the paragraph for every row took minutes, and shaping something for every row still seconds
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(5));
+}
+
+TEST(TextLayout, PageLeavesTheUsersWidthAlone) {
+    for (double width: {Text::NO_WRAP, 110.}) {
+        for (bool flow: {false, true}) {
+            XojPage page(600, 800);
+            page.setBackgroundType(PageType(PageTypeFormat::Plain));
+            auto owned = std::make_unique<Text>();
+            auto& text = *owned;
+            text.setText("Words that need more than one row if there is only little space on the page for them.");
+            text.setTransformation(Matrix::TRANSLATION(100, 100));
+            text.setWrap(width);
+            text.setFollowPage(true);
+            text.setFlowAroundDrawings(flow);
+            page.getSelectedLayer()->addElement(std::move(owned));
+            page.refreshTextLayout();
+            const auto before = text.getBoundingBox();
+
+            page.setBackgroundType(PageType(PageTypeFormat::Lined));
+            page.refreshTextLayout();
+            EXPECT_EQ(text.getWrap(), width);
+            EXPECT_NE(text.getBoundingBox(), before);
+
+            page.setBackgroundType(PageType(PageTypeFormat::Plain));
+            page.refreshTextLayout();
+            EXPECT_EQ(text.getWrap(), width);
+            EXPECT_EQ(text.getBoundingBox(), before);
+        }
+    }
+}
+
+TEST(TextLayout, LeavingThePageKeepsWhatIsVisible) {
+    XojPage page(300, 600);
+    auto owned = std::make_unique<Text>();
+    auto& text = *owned;
+    text.setText("Words follow the lines and stay inside the page margin.");
+    text.setTransformation(Matrix::TRANSLATION(10, 90));
+    text.setFollowPage(true);
+    page.getSelectedLayer()->addElement(std::move(owned));
+    page.refreshTextLayout();
+    const auto before = text.getBoundingBox();
+    text.setFollowPage(false);
+    page.refreshTextLayout();
+    EXPECT_NEAR(text.getBoundingBox().x, before.x, 1e-3);
+    EXPECT_NEAR(text.getBoundingBox().y, before.y, 1e-3);
+    EXPECT_NEAR(text.getBoundingBox().width, before.width, 1e-3);
+}
+
+TEST(TextLayout, SquashedTextComesToRest) {
+    for (const auto& matrix:
+         {Matrix{1, 0, 0, 0, {50, 80}}, Matrix{0, 0, 0, 0, {50, 80}}, Matrix{1, 2, 2, 4, {50, 80}}}) {
+        XojPage page(600, 800);
+        auto text = std::make_unique<Text>();
+        text->setText("Nothing to see");
+        text->setTransformation(matrix);
+        text->setFollowPage(true);
+        text->setFlowAroundDrawings(true);
+        page.getSelectedLayer()->addElement(std::move(text));
+        auto stroke = std::make_unique<Stroke>();
+        stroke->addPoint(Point(70, 60));
+        stroke->addPoint(Point(285, 100));
+        page.getSelectedLayer()->addElement(std::move(stroke));
+        page.refreshTextLayout();
+        EXPECT_FALSE(page.refreshTextLayout());
+    }
 }
 
 TEST(TextLayout, SearchHandlesCharactersThatChangeLength) {
@@ -298,4 +371,40 @@ TEST(TextLayout, SearchStaysClosedAndKeepsItsHighlight) {
     search.search("", 0, nullptr, nullptr);
     add("absent", 300);
     EXPECT_TRUE(search.getResults().empty());
+}
+
+TEST(TextLayout, ManyChangesCostOneSearch) {
+    auto page = std::make_shared<XojPage>(300, 600);
+    std::string content;
+    while (content.size() < 2000) {
+        content += "ordinary words ";
+    }
+    auto text = std::make_unique<Text>();
+    text->setText(content);
+    text->setTransformation(Matrix::TRANSLATION(72, 92));
+    text->setFollowPage(true);
+    const auto* element = text.get();
+    page->getSelectedLayer()->addElement(std::move(text));
+    page->refreshTextLayout();
+    SearchControl search(page, {});
+    size_t count = 0;
+    XojPdfRectangle result;
+    ASSERT_TRUE(search.search("words", 3, &count, &result));
+    auto time = [&](int changes) {
+        const auto start = std::chrono::steady_clock::now();
+        for (int i = 0; i < changes; ++i) {
+            page->fireElementChanged(element);
+        }
+        EXPECT_EQ(search.getResults().size(), count);
+        return std::chrono::steady_clock::now() - start;
+    };
+    const auto once = time(1);
+    EXPECT_LT(time(200), 50 * once);
+    ASSERT_NE(search.getHighlightRect(), nullptr);
+    EXPECT_EQ(search.getHighlightRect()->x1, result.x1);
+
+    page->getLayers().front()->setVisible(false);
+    page->firePageChanged();
+    EXPECT_TRUE(search.getResults().empty());
+    EXPECT_EQ(search.getHighlightRect(), nullptr);
 }

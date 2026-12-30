@@ -19,17 +19,36 @@ SearchControl::SearchControl(const PageRef& page, XojPdfPageSPtr pdf):
 SearchControl::~SearchControl() = default;
 
 void SearchControl::pageChanged() {
-    if (currentText.empty())
+    if (currentText.empty() || outdated) {
         return;
+    }
+    outdated = true;
+    viewPool->dispatch(xoj::view::SearchResultView::SEARCH_CHANGED_NOTIFICATION);
+}
+
+auto SearchControl::getResults() -> const std::vector<XojPdfRectangle>& {
+    refresh();
+    return results;
+}
+
+auto SearchControl::getHighlightRect() -> const XojPdfRectangle* {
+    refresh();
+    return highlightRect;
+}
+
+void SearchControl::refresh() {
+    if (!outdated) {
+        return;
+    }
     const size_t index = highlightRect ? static_cast<size_t>(highlightRect - results.data()) + 1 : 0;
-    auto query = std::exchange(currentText, {});
     XojPdfRectangle current;  // asking for it keeps the highlight
-    search(query, index, nullptr, &current);
+    search(std::string(currentText), index, nullptr, &current);
 }
 
 auto SearchControl::search(const std::string& text, size_t index, size_t* occurrences, XojPdfRectangle* matchRect)
         -> bool {
     this->highlightRect = nullptr;
+    const bool pageIsSame = !std::exchange(this->outdated, false);
     if (text.empty()) {
         this->currentText.clear();
         if (!this->results.empty()) {
@@ -39,7 +58,7 @@ auto SearchControl::search(const std::string& text, size_t index, size_t* occurr
         return true;
     }
 
-    if (text != this->currentText) {
+    if (text != this->currentText || !pageIsSame) {
         this->results.clear();
         this->currentText = text;
 

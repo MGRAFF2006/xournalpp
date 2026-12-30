@@ -1,7 +1,6 @@
 #include "XojCairoPdfExport.h"
 
 #include <algorithm>  // for copy, min
-#include <map>        // for map
 #include <memory>     // for __shared_ptr_access
 #include <sstream>    // for ostringstream, operator<<
 #include <stack>      // for stack
@@ -13,7 +12,6 @@
 
 #include "control/jobs/ProgressListener.h"  // for ProgressListener
 #include "model/Document.h"                 // for Document
-#include "model/Layer.h"                    // for Layer
 #include "model/LinkDestination.h"          // for LinkDestination, XojLinkDest
 #include "model/PageRef.h"                  // for PageRef
 #include "model/PageType.h"                 // for PageType
@@ -137,8 +135,14 @@ bool XojCairoPdfExport::endPdf() {
 }
 
 void XojCairoPdfExport::exportPage(size_t page, bool exportPdfBackground) {
-    PageRef p = doc->getPage(page);
+    PageRef p = doc->copyPage(page);
+    if (layerRange) {
+        p->showOnlyLayers(*layerRange);
+    }
+    exportPage(p, exportPdfBackground);
+}
 
+void XojCairoPdfExport::exportPage(const PageRef& p, bool exportPdfBackground) {
     cairo_pdf_surface_set_size(this->surface, p->getWidth(), p->getHeight());
 
     DocumentView view;
@@ -160,11 +164,7 @@ void XojCairoPdfExport::exportPage(size_t page, bool exportPdfBackground) {
     flags.showRuling = exportBackground <= EXPORT_BACKGROUND_UNRULED ? xoj::view::HIDE_RULING_BACKGROUND :
                                                                        xoj::view::SHOW_RULING_BACKGROUND;
 
-    if (layerRange) {
-        view.drawLayersOfPage(*layerRange, p, this->cr, true /* dont render eraseable */, flags);
-    } else {
-        view.drawPage(p, this->cr, true /* dont render eraseable */, flags);
-    }
+    view.drawPage(p, this->cr, true /* dont render eraseable */, flags);
 
     // next page
     cairo_show_page(this->cr);
@@ -173,24 +173,24 @@ void XojCairoPdfExport::exportPage(size_t page, bool exportPdfBackground) {
 
 // export layers one by one to produce as many PDF pages as there are layers.
 void XojCairoPdfExport::exportPageLayers(size_t page) {
-    PageRef p = doc->getPage(page);
-
-    // We keep a copy of the layers initial Visible state
-    std::map<Layer*, bool> initialVisibility;
-    for (const auto& layer: p->getLayers()) {
-        initialVisibility[layer] = layer->isVisible();
-        layer->setVisible(false);
-    }
+    PageRef p = doc->copyPage(page);
 
     // We draw as many pages as there are layers. The first page has
     // only Layer 1 visible, the last has all layers visible.
-    for (const auto& layer: p->getLayers()) {
-        layer->setVisible(true);
-        exportPage(page);
+    LayerRangeVector shown;
+    for (size_t i = 0; i < p->getLayerCount(); i++) {
+        if (layerRange && std::none_of(layerRange->begin(), layerRange->end(),
+                                       [i](const auto& r) { return r.first <= i && i <= r.last; })) {
+            continue;
+        }
+        shown.emplace_back(i, i);
+        p->showOnlyLayers(shown);
+        exportPage(p);
     }
-
-    // We restore the initial visibilities
-    for (const auto& layer: p->getLayers()) layer->setVisible(initialVisibility[layer]);
+    if (shown.empty()) {
+        p->showOnlyLayers(shown);
+        exportPage(p);  // Only the background
+    }
 }
 
 auto XojCairoPdfExport::createPdf(fs::path const& file, const PageRangeVector& range, bool progressiveMode) -> bool {

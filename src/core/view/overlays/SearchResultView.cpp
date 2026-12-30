@@ -7,7 +7,7 @@
 
 using namespace xoj::view;
 
-SearchResultView::SearchResultView(const SearchControl* searchControl, Repaintable* parent, Color frameColor,
+SearchResultView::SearchResultView(SearchControl* searchControl, Repaintable* parent, Color frameColor,
                                    Color frameHighlightColor):
         OverlayView(parent),
         searchControl(searchControl),

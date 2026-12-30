@@ -173,6 +173,13 @@ auto XojPageView::searchTextOnPage(const std::string& text, size_t index, size_t
 
 void XojPageView::endText() { this->textEditor.reset(); }
 
+void XojPageView::endVerticalSpace() {
+    if (this->verticalSpace) {
+        this->xournal->getControl()->getUndoRedoHandler()->addUndoAction(this->verticalSpace->finalize());
+        this->verticalSpace.reset();
+    }
+}
+
 void XojPageView::endLink() { this->linkHandler.reset(); }
 
 void XojPageView::startText(double x, double y) {
@@ -324,10 +331,7 @@ auto XojPageView::onButtonPressEvent(const PositionInputData& pos) -> bool {
             this->laserPointer->onButtonPressEvent(pos, zoom);
         }
     } else if (h->getToolType() == TOOL_VERTICAL_SPACE) {
-        if (this->verticalSpace) {
-            control->getUndoRedoHandler()->addUndoAction(this->verticalSpace->finalize());
-            this->verticalSpace.reset();
-        }
+        endVerticalSpace();
         auto* zoomControl = this->getXournal()->getControl()->getZoomControl();
         this->verticalSpace = std::make_unique<VerticalToolHandler>(this->page, this->getXournal()->getControl(), y,
                                                                     pos.isControlDown());
@@ -596,6 +600,7 @@ void XojPageView::onSequenceCancelEvent(DeviceId deviceId) {
         return;
     }
     currentSequenceDeviceId.reset();
+    this->verticalSpace.reset();  // Puts everything back
 
     if (this->inputHandler) {
         this->inputHandler->onSequenceCancelEvent();
@@ -736,10 +741,7 @@ auto XojPageView::onButtonReleaseEvent(const PositionInputData& pos) -> bool {
         LatexController::insertLatex(this->page, this->xournal->getControl(), pos.x / zoom, pos.y / zoom);
     }
 
-    if (this->verticalSpace) {
-        control->getUndoRedoHandler()->addUndoAction(this->verticalSpace->finalize());
-        this->verticalSpace.reset();
-    }
+    endVerticalSpace();
 
     auto* pdfToolbox = control->getWindow()->getPdfToolbox();
     if (auto* selection = pdfToolbox->getSelection()) {
@@ -868,11 +870,14 @@ void XojPageView::scheduleTextReflow() {
 
 auto XojPageView::reflowText(XojPageView* self) -> gboolean {
     self->reflowSource = 0;
-    bool changed = false;
-    {
-        std::lock_guard lock(*self->xournal->getDocument());
-        changed = self->page->refreshTextLayout();
+    std::unique_lock lock(*self->xournal->getDocument(), std::try_to_lock);
+    if (!lock) {
+        // Somebody reads the document, maybe even this thread in an outer main loop. Waiting could take forever.
+        self->reflowSource = g_timeout_add(10, xoj::util::wrap_for_once_v<reflowText>, self);
+        return G_SOURCE_REMOVE;
     }
+    const bool changed = self->page->refreshTextLayout();
+    lock.unlock();
     if (changed) {
         self->page->firePageChanged();
     }

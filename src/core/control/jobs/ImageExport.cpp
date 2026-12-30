@@ -158,8 +158,10 @@ auto ImageExport::getFilenameWithNumber(size_t no) const -> fs::path {
  * @param view A DocumentView for drawing the page
  */
 void ImageExport::exportImagePage(size_t pageId, size_t id, double zoomRatio, ExportFormat format, DocumentView& view) {
-    std::shared_lock<Document> lock(*doc);
-    ConstPageRef page = doc->getPage(pageId);
+    PageRef page = doc->copyPage(pageId);
+    if (layerRange) {
+        page->showOnlyLayers(*layerRange);
+    }
 
     zoomRatio = createSurface(page->getWidth(), page->getHeight(), id, zoomRatio);
 
@@ -190,11 +192,7 @@ void ImageExport::exportImagePage(size_t pageId, size_t id, double zoomRatio, Ex
     flags.showRuling = exportBackground <= EXPORT_BACKGROUND_UNRULED ? xoj::view::HIDE_RULING_BACKGROUND :
                                                                        xoj::view::SHOW_RULING_BACKGROUND;
 
-    if (layerRange) {
-        view.drawLayersOfPage(*layerRange, page, this->cr, true /* dont render eraseable */, flags);
-    } else {
-        view.drawPage(page, this->cr, true /* dont render eraseable */, flags);
-    }
+    view.drawPage(page, this->cr, true /* dont render eraseable */, flags);
 
     if (!freeSurface(id)) {
         // could not create this file...

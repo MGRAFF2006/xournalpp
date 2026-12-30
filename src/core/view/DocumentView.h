@@ -14,7 +14,6 @@
 #include <cairo.h>  // for cairo_t
 
 #include "model/PageRef.h"  // for ConstPageRef
-#include "util/ElementRange.h"
 #include "view/background/BackgroundFlags.h"
 
 class PdfCache;
@@ -38,18 +37,6 @@ public:
      */
     void drawPage(ConstPageRef page, cairo_t* cr, bool dontRenderEditingStroke,
                   xoj::view::BackgroundFlags flags = xoj::view::BACKGROUND_SHOW_ALL);
-
-    /**
-     * Only draws the prescribed layers of the given page, regardless of the layer's current visibility.
-     * @param layerRange Range of layers to draw
-     * @param page The page to draw
-     * @param cr Draw to this context
-     * @param dontRenderEditingStroke false to draw currently drawing stroke
-     * @param flags show/hide various background components
-     */
-    void drawLayersOfPage(const LayerRangeVector& layerRange, ConstPageRef page, cairo_t* cr,
-                          bool dontRenderEditingStroke,
-                          xoj::view::BackgroundFlags flags = xoj::view::BACKGROUND_SHOW_ALL);
 
     /**
      * Mark stroke with Audio

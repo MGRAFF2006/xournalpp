@@ -18,6 +18,7 @@
 #include <gtk/gtk.h>  // for GtkTreeModel
 
 #include "control/jobs/BaseExportJob.h"  // for ExportBackgroundType, EXPORT...
+#include "model/PageRef.h"               // for PageRef
 #include "util/ElementRange.h"           // for PageRangeVector
 
 #include "XojPdfExport.h"  // for XojPdfExport
@@ -57,6 +58,7 @@ protected:
     void configureCairoFontOptions();
     bool endPdf();
     void exportPage(size_t page, bool exportPdfBackground = true);
+    void exportPage(const PageRef& page, bool exportPdfBackground = true);
     /**
      * Export as a PDF document where each additional layer creates a
      * new page */

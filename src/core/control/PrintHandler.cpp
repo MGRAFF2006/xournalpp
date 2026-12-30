@@ -2,6 +2,7 @@
 
 #include <cmath>   // for M_PI_2
 #include <memory>  // for __shared_ptr_access
+#include <shared_mutex>  // for shared_lock
 #include <string>  // for string
 
 #include <cairo.h>        // for cairo_rotate, cairo_translate, cairo_t
@@ -28,7 +29,7 @@ namespace {
 void drawPage(GtkPrintOperation* /*operation*/, GtkPrintContext* context, int pageNr, Document* doc) {
     cairo_t* cr = gtk_print_context_get_cairo_context(context);
 
-    PageRef page = doc->getPage(static_cast<size_t>(pageNr));
+    PageRef page = doc->copyPage(static_cast<size_t>(pageNr));
     if (!page) {
         return;
     }
@@ -58,6 +59,7 @@ void drawPage(GtkPrintOperation* /*operation*/, GtkPrintContext* context, int pa
 
 void requestPageSetup(GtkPrintOperation* /*op*/, GtkPrintContext* /*ctx*/, int pageNr, GtkPageSetup* setup,
                       Document* doc) {
+    std::shared_lock lock(*doc);
     PageRef page = doc->getPage(static_cast<size_t>(pageNr));  // Can't be negative
     if (!page) {
         return;
@@ -65,6 +67,7 @@ void requestPageSetup(GtkPrintOperation* /*op*/, GtkPrintContext* /*ctx*/, int p
 
     double width = page->getWidth();
     double height = page->getHeight();
+    lock.unlock();
 
     if (width > height) {
         gtk_page_setup_set_orientation(setup, GTK_PAGE_ORIENTATION_LANDSCAPE);
@@ -100,9 +103,13 @@ void PrintHandler::print(Document* doc, size_t currentPage, GtkWindow* parent) {
         settings = gtk_print_settings_new();
     }
 
+    doc->lock_shared();
+    const size_t pageCount = doc->getPageCount();
+    doc->unlock_shared();
+
     GtkPrintOperation* op = gtk_print_operation_new();
     gtk_print_operation_set_print_settings(op, settings);
-    gtk_print_operation_set_n_pages(op, strict_cast<int>(doc->getPageCount()));
+    gtk_print_operation_set_n_pages(op, strict_cast<int>(pageCount));
     gtk_print_operation_set_current_page(op, strict_cast<int>(currentPage));
     gtk_print_operation_set_job_name(op, "Xournal++");
     gtk_print_operation_set_unit(op, GTK_UNIT_POINTS);

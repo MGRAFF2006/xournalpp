@@ -290,7 +290,7 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
         icon->addSignal(G_OBJECT(drag),
                         g_signal_connect(drag, "cancel", G_CALLBACK(+[](GtkGesture*, GdkEventSequence*, gpointer p) {
                                              auto* self = static_cast<TextEditor*>(p);
-                                             self->currentWrapWidth = self->textElement->getWrap();
+                                             self->currentWrapWidth = self->textElement->getVisibleWrap();
                                              self->layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
                                              self->repaintEditor(true);
                                          }),
@@ -1022,7 +1022,7 @@ void TextEditor::bufferPasteDoneCallback(GtkTextBuffer* buffer, GtkClipboard* cl
     te->contentsChanged(true);
     te->repaintEditor();
 
-    if (te->textElement->getWrap() == Text::NO_WRAP && te->previousBoundingBox.maxX > te->page->getWidth()) {
+    if (te->textElement->getVisibleWrap() == Text::NO_WRAP && te->previousBoundingBox.maxX > te->page->getWidth()) {
         te->textElement->setWrap(te->page->getWidth() - te->previousBoundingBox.minX);
         te->currentWrapWidth = te->textElement->getWrap();
         te->layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
@@ -1105,7 +1105,7 @@ void TextEditor::updateBoxes() {
 auto TextEditor::getUpToDateLayout() const -> PangoLayout* {
     if (layoutStatus != LayoutStatus::UP_TO_DATE) {
         if (textElement->updateLayoutContext(*page)) {
-            currentWrapWidth = textElement->getWrap();
+            currentWrapWidth = textElement->getVisibleWrap();
         }
         pango_layout_set_width(
                 layout.get(), currentWrapWidth == Text::NO_WRAP ? -1 : round_cast<int>(currentWrapWidth * PANGO_SCALE));
@@ -1140,7 +1140,7 @@ void TextEditor::setFlowAroundDrawings(bool enabled) {
 
 void TextEditor::pageChanged() {
     if (textElement && textElement->updateLayoutContext(*page)) {
-        currentWrapWidth = textElement->getWrap();
+        currentWrapWidth = textElement->getVisibleWrap();
         layoutStatus = LayoutStatus::NEEDS_PARAMETERS_UPDATE;
         repaintEditor();
     }
@@ -1307,7 +1307,7 @@ void TextEditor::initializeEditionAt(double x, double y) {
         this->page->fireElementChanged(text);
     }
     this->textElement->updateLayoutContext(*page);
-    this->currentWrapWidth = this->textElement->getWrap();
+    this->currentWrapWidth = this->textElement->getVisibleWrap();
     this->layout = this->textElement->createPangoLayout();
     this->replaceBufferContent(this->textElement->getText());
     this->updateBoxes();

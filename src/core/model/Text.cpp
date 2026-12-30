@@ -48,9 +48,7 @@ auto Text::cloneText() const -> std::unique_ptr<Text> {
     text->justify = this->justify;
     text->followPage = followPage;
     text->flowAroundDrawings = flowAroundDrawings;
-    text->lineSpacing = lineSpacing;
-    text->layoutOffset = layoutOffset;
-    text->obstacles = obstacles;
+    text->pageLayout = pageLayout;
 
     return text;
 }
@@ -78,6 +76,7 @@ void Text::setText(std::string text) {
 
 void Text::setWrap(double wrap) {
     this->wrapWidth = wrap;
+    pageLayout.width.reset();
     sizeCalculated = false;
 }
 
@@ -129,8 +128,8 @@ auto Text::createPangoLayout() const -> xoj::util::GObjectSPtr<PangoLayout> {
     pango_context_set_round_glyph_positions(c.get(), false);  // Avoid weird glyph positioning on small fonts
     xoj::util::GObjectSPtr<PangoLayout> layout(pango_layout_new(c.get()), xoj::util::adopt);
 
-    pango_layout_set_width(layout.get(),
-                           this->wrapWidth == NO_WRAP ? -1 : round_cast<int>(this->wrapWidth * PANGO_SCALE));
+    const double width = getVisibleWrap();
+    pango_layout_set_width(layout.get(), width == NO_WRAP ? -1 : round_cast<int>(width * PANGO_SCALE));
 
     pango_layout_set_wrap(layout.get(), followPage || flowAroundDrawings ? PANGO_WRAP_WORD_CHAR : PANGO_WRAP_WORD);
     pango_layout_set_justify(layout.get(), this->justify);
@@ -248,46 +247,51 @@ auto Text::findText(const std::string& search) const -> std::vector<XojPdfRectan
 TextLayout Text::createLayout() const {
     auto layout = createPangoLayout();
     pango_layout_set_text(layout.get(), text.c_str(), static_cast<int>(text.size()));
-    return createLayout(layout.get(), wrapWidth);
+    return createLayout(layout.get(), getVisibleWrap());
 }
 
 TextLayout Text::createLayout(PangoLayout* source, double width) const {
-    return TextLayout(source, width, lineSpacing, obstacles, layoutOffset);
+    return TextLayout(source, width, pageLayout.lineSpacing, pageLayout.obstacles, pageLayout.offset);
 }
 
-xoj::util::Point<double> Text::getVisibleOrigin() const {
-    return getTransformation().translate(layoutOffset.x, layoutOffset.y).shift;
+xoj::util::Point<double> Text::getVisibleOrigin(const XojPage& page) const {
+    return getTransformation() * computePageLayout(page).offset;
 }
 
 void Text::setFollowPage(bool enabled) {
     if (followPage && !enabled) {
-        // Leaving page alignment keeps the box at its current visible position.
-        setTransformation(getTransformation().translate(layoutOffset.x, layoutOffset.y));
+        // Leaving page alignment keeps the box at its current visible position and width.
+        setTransformation(getTransformation().translate(pageLayout.offset.x, pageLayout.offset.y));
+        setWrap(getVisibleWrap());
+        pageLayout.offset = {0, 0};
+        pageLayout.lineSpacing = 0;
     }
     followPage = enabled;
-    if (!enabled) {
-        lineSpacing = 0;
-        layoutOffset = {0, 0};
-    }
     sizeCalculated = false;
 }
 
 void Text::setFlowAroundDrawings(bool enabled) {
+    if (flowAroundDrawings && !enabled) {
+        if (pageLayout.lineSpacing == 0) {
+            setWrap(getVisibleWrap());  // The width does not come from the ruling. Keep it.
+        }
+        pageLayout.obstacles.clear();
+    }
     flowAroundDrawings = enabled;
-    if (!enabled)
-        obstacles.clear();
     sizeCalculated = false;
 }
 
-bool Text::updateLayoutContext(const XojPage& page) {
-    const auto oldMatrix = getTransformation();
-    const double oldWrap = wrapWidth;
-    const double oldSpacing = lineSpacing;
-    auto oldObstacles = obstacles;
-    const auto oldOffset = layoutOffset;
-    layoutOffset = {0, 0};
-    lineSpacing = 0;
-    auto matrix = oldMatrix;
+auto Text::computePageLayout(const XojPage& page) const -> PageLayout {
+    if (!followPage && !flowAroundDrawings) {
+        return {};
+    }
+    const auto& matrix = getTransformation();
+    const auto inverse = matrix.inverse();
+    if (!std::isfinite(inverse.xx + inverse.xy + inverse.yx + inverse.yy + inverse.shift.x + inverse.shift.y)) {
+        return {};  // Squeezed to a line or a point, there is nothing to lay out
+    }
+
+    PageLayout res;
     auto type = page.getBackgroundType();
     const bool ruled = type.format == PageTypeFormat::Ruled || type.format == PageTypeFormat::Lined;
     if (followPage && ruled && matrix.xy == 0 && matrix.yx == 0 && matrix.xx > 0 && matrix.yy > 0) {
@@ -310,22 +314,21 @@ bool Text::updateLayoutContext(const XojPage& page) {
         }
         left = std::clamp(left, 0.0, std::max(0.0, page.getWidth() - 1));
         right = std::clamp(right, left + 1, std::max(left + 1, page.getWidth()));
-        matrix.shift.x = std::clamp(matrix.shift.x, left, std::max(left, right - 2 * getFontSize() * matrix.xx));
+        auto origin = matrix.shift;
+        origin.x = std::clamp(origin.x, left, std::max(left, right - 2 * getFontSize() * matrix.xx));
         auto layout = createPangoLayout();
         const double baseline = static_cast<double>(pango_layout_get_baseline(layout.get())) / PANGO_SCALE * matrix.yy;
         const double first = 80;
-        double rule = first + std::round((matrix.shift.y + baseline - first) / spacing) * spacing;
+        double rule = first + std::round((origin.y + baseline - first) / spacing) * spacing;
         rule = std::max(first, rule);
-        matrix.shift.y = rule - baseline;
-        lineSpacing = spacing / matrix.yy;
-        wrapWidth = (right - matrix.shift.x) / matrix.xx;
+        origin.y = rule - baseline;
+        res.lineSpacing = spacing / matrix.yy;
+        res.width = (right - origin.x) / matrix.xx;
+        res.offset = inverse * origin;
     } else if (flowAroundDrawings && wrapWidth == NO_WRAP) {
-        wrapWidth = std::max(1.0, page.getWidth() - matrix.shift.x - 20);
+        res.width = std::max(1.0, page.getWidth() - matrix.shift.x - 20);
     }
-    layoutOffset = oldMatrix.inverse() * matrix.shift;
-    obstacles.clear();
     if (flowAroundDrawings) {
-        auto inverse = oldMatrix.inverse();
         for (const auto* layer: page.getLayersView()) {
             if (!layer->isVisible())
                 continue;
@@ -339,28 +342,25 @@ bool Text::updateLayoutContext(const XojPage& page) {
                 b.width += 2 * clearance;
                 b.height += 2 * clearance;
                 auto local = inverse * b;
-                local.x -= layoutOffset.x;
-                local.y -= layoutOffset.y;
+                local.x -= res.offset.x;
+                local.y -= res.offset.y;
                 // Only what can touch a row of this text
-                if (local.y + local.height > 0 && local.x + local.width > 0 && local.x < wrapWidth) {
-                    obstacles.push_back(local);
+                if (local.y + local.height > 0 && local.x + local.width > 0 &&
+                    local.x < res.width.value_or(wrapWidth)) {
+                    res.obstacles.push_back(local);
                 }
             }
         }
     }
-    bool changed = layoutOffset.x != oldOffset.x || layoutOffset.y != oldOffset.y || wrapWidth != oldWrap ||
-                   lineSpacing != oldSpacing || obstacles.size() != oldObstacles.size();
-    if (!changed) {
-        for (size_t i = 0; i < obstacles.size(); ++i) {
-            auto a = obstacles[i];
-            auto b = oldObstacles[i];
-            if (a.x != b.x || a.y != b.y || a.width != b.width || a.height != b.height) {
-                changed = true;
-                break;
-            }
-        }
+    return res;
+}
+
+bool Text::updateLayoutContext(const XojPage& page) {
+    auto layout = computePageLayout(page);
+    if (layout == pageLayout) {
+        return false;
     }
-    if (changed)
-        sizeCalculated = false;
-    return changed;
+    pageLayout = std::move(layout);
+    sizeCalculated = false;
+    return true;
 }

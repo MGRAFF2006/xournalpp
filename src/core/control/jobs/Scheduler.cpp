@@ -54,7 +54,11 @@ void Scheduler::stop() {
     if (!this->threadRunning) {
         return;
     }
-    this->threadRunning = false;
+    {
+        // Not between the thread's last look at this and its wait, or it would miss the notification
+        std::lock_guard lock{this->jobQueueMutex};
+        this->threadRunning = false;
+    }
     this->jobQueueCond.notify_all();
 
     if (this->thread) {
@@ -196,7 +200,9 @@ auto Scheduler::jobThreadCallback(Scheduler* scheduler) -> gpointer {
                     }
                 }
 
-                scheduler->jobQueueCond.wait(jobLock);
+                if (scheduler->threadRunning) {
+                    scheduler->jobQueueCond.wait(jobLock);
+                }
                 continue;
             }
         }

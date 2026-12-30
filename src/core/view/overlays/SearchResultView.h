@@ -25,8 +25,7 @@ class Repaintable;
 class SearchResultView final: public OverlayView, public xoj::util::Listener<SearchResultView> {
 
 public:
-    SearchResultView(const SearchControl* searchControl, Repaintable* parent, Color frameColor,
-                     Color frameHighlightColor);
+    SearchResultView(SearchControl* searchControl, Repaintable* parent, Color frameColor, Color frameHighlightColor);
     ~SearchResultView() noexcept override;
 
     /**
@@ -44,7 +43,7 @@ public:
     void on(SearchChangedNotification);
 
 private:
-    const SearchControl* searchControl;
+    SearchControl* searchControl;
     const Color frameColor;
     const Color frameHighlightColor;
 

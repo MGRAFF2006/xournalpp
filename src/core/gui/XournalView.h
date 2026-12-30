@@ -91,6 +91,8 @@ public:
 
     void endSplineAllPages() const;
 
+    void endVerticalSpaceAllPages() const;
+
     int getDisplayWidth() const;
     int getDisplayHeight() const;
 

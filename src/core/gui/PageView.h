@@ -107,6 +107,9 @@ public:
 
     void endText();
 
+    /// Applies the vertical space that is being inserted, if any
+    void endVerticalSpace();
+
     void endLink();
 
     void endSpline();

@@ -33,11 +33,22 @@ TextLayout::TextLayout(PangoLayout* src, double width, double spacing, const std
     pango_layout_get_extents(probe.get(), nullptr, &logical);
     const double height = std::max(1.0, static_cast<double>(logical.height) / PANGO_SCALE);
     const double baseline = static_cast<double>(pango_layout_get_baseline(probe.get())) / PANGO_SCALE;
+    pango_layout_set_text(probe.get(), "", 0);  // Rows are made from this copy, which has no long text to copy again
     const double step = spacing > 0 ? std::ceil(height / spacing) * spacing : height;
     const double available = width > 0 ? width : 500;
     // Rows are counted, as sums of fractions would drift off the page's lines
     int row = 0;
     int offset = 0;
+    int paragraphEnd = 0;  // Behind the line break
+    // What was shaped last. Its lines serve as rows until there is more or less place.
+    xoj::util::GObjectSPtr<PangoLayout> layout;
+    int layoutWidth = 0;
+    int layoutStart = 0;
+    int layoutEnd = 0;
+    int number = 0;
+    auto getLine = [&](int n) { return pango_layout_get_line_readonly(layout.get(), n); };
+    // A row is final once more than one row follows it. Pango may give the last space of what was shaped its own row.
+    auto isFinal = [&]() { return getLine(number + 2) || layoutEnd == paragraphEnd; };
     while (offset <= length) {
         const double y = row * step;
         // Use the widest clear interval on this row. A fully blocked row is
@@ -72,49 +83,57 @@ TextLayout::TextLayout(PangoLayout* src, double width, double spacing, const std
         }
         const double rowWidth = best->second - best->first;
 
-        // Shape what fills a few rows, not the whole rest of the paragraph for every row
-        const char* start = text + offset;
-        const char* paragraphEnd = std::strchr(start, '\n');
-        const int remaining = paragraphEnd ? static_cast<int>(paragraphEnd - start + 1) : length - offset;
-        int shaped = std::min(remaining, 64 + static_cast<int>(16 * rowWidth / height));
-        xoj::util::GObjectSPtr<PangoLayout> layout;
-        PangoLayoutLine* first = nullptr;
-        PangoLayoutLine* next = nullptr;
-        while (true) {
-            while (shaped < remaining && !isWordStart(start, shaped)) {
-                ++shaped;
-            }
-            layout.reset(pango_layout_copy(src), xoj::util::adopt);
-            pango_layout_set_width(layout.get(), round_cast<int>(rowWidth * PANGO_SCALE));
-            pango_layout_set_wrap(layout.get(), PANGO_WRAP_WORD_CHAR);
-            pango_layout_set_text(layout.get(), start, shaped);
-            if (auto* attrs = pango_layout_get_attributes(src)) {
-                auto* slice = pango_attr_list_copy(attrs);
-                pango_attr_list_update(slice, 0, offset, 0);
-                pango_layout_set_attributes(layout.get(), slice);
-                pango_attr_list_unref(slice);
-            }
-            first = pango_layout_get_line_readonly(layout.get(), 0);
-            next = pango_layout_get_line_readonly(layout.get(), 1);
-            // The first row is final once something follows it
-            if (next || shaped >= remaining) {
-                break;
-            }
-            shaped = std::min(remaining, 2 * shaped);
+        const int pangoWidth = round_cast<int>(rowWidth * PANGO_SCALE);
+
+        if (offset >= paragraphEnd) {
+            const char* lineBreak = std::strchr(text + offset, '\n');
+            paragraphEnd = lineBreak ? static_cast<int>(lineBreak - text + 1) : length;
+            layout.reset();
         }
-        const int consumed = next ? next->start_index : remaining;
+        if (!layout || layoutWidth != pangoWidth || !isFinal()) {
+            // Shape what fills a few rows, not the whole rest of the paragraph
+            const char* start = text + offset;
+            const int remaining = paragraphEnd - offset;
+            int shaped = std::min(remaining, 64 + static_cast<int>(16 * rowWidth / height));
+            layoutWidth = pangoWidth;
+            layoutStart = offset;
+            number = 0;
+            while (true) {
+                while (shaped < remaining && !isWordStart(start, shaped)) {
+                    ++shaped;
+                }
+                layoutEnd = offset + shaped;
+                layout.reset(pango_layout_copy(probe.get()), xoj::util::adopt);
+                pango_layout_set_width(layout.get(), pangoWidth);
+                pango_layout_set_wrap(layout.get(), PANGO_WRAP_WORD_CHAR);
+                pango_layout_set_text(layout.get(), start, shaped);
+                if (auto* attrs = pango_layout_get_attributes(src)) {
+                    auto* slice = pango_attr_list_copy(attrs);
+                    pango_attr_list_update(slice, 0, offset, 0);
+                    pango_layout_set_attributes(layout.get(), slice);
+                    pango_attr_list_unref(slice);
+                }
+                if (isFinal()) {
+                    break;
+                }
+                shaped = std::min(remaining, 2 * shaped);
+            }
+        }
+        auto* line = getLine(number);
+        const auto* next = getLine(number + 1);
         int x = 0;
         // This includes alignment and the automatic paragraph direction.
-        pango_layout_line_index_to_x(first, first->start_index, false, &x);
+        pango_layout_line_index_to_x(line, line->start_index, false, &x);
         PangoRectangle pos;
-        pango_layout_index_to_pos(layout.get(), 0, &pos);
+        pango_layout_index_to_pos(layout.get(), line->start_index, &pos);
         const double lineX = best->first + static_cast<double>(pos.x - x) / PANGO_SCALE;
-        lines.push_back({std::move(layout), offset, offset + first->length, lineX, y, baseline});
-        offset += consumed;
+        lines.push_back({layout, line, layoutStart, offset, lineX, y, baseline});
+        ++number;
         ++row;
         if (!next) {
             break;  // A line break always has a next line, so this was the last paragraph
         }
+        offset = layoutStart + next->start_index;
     }
     for (auto& line: lines) {
         line.x += origin.x;
@@ -125,13 +144,14 @@ TextLayout::TextLayout(PangoLayout* src, double width, double spacing, const std
 
 void TextLayout::draw(cairo_t* cr) const {
     if (lines.empty()) {
+        cairo_move_to(cr, 0, 0);
         pango_cairo_show_layout(cr, source.get());
-        return;
     }
     for (const auto& line: lines) {
         cairo_move_to(cr, line.x, line.y + line.baseline);
-        pango_cairo_show_layout_line(cr, pango_layout_get_line_readonly(line.layout.get(), 0));
+        pango_cairo_show_layout_line(cr, line.line);
     }
+    cairo_new_path(cr);  // Restoring the context keeps the current point, where the next element would start
 }
 
 Text::Boxes TextLayout::getBoxes() const {
@@ -141,7 +161,7 @@ Text::Boxes TextLayout::getBoxes() const {
     bool first = true;
     for (const auto& line: lines) {
         PangoRectangle r;
-        pango_layout_line_get_extents(pango_layout_get_line_readonly(line.layout.get(), 0), nullptr, &r);
+        pango_layout_line_get_extents(line.line, nullptr, &r);
         Rectangle<double> b{line.x + static_cast<double>(r.x) / PANGO_SCALE,
                             line.y + line.baseline + static_cast<double>(r.y) / PANGO_SCALE,
                             static_cast<double>(r.width) / PANGO_SCALE, static_cast<double>(r.height) / PANGO_SCALE};
@@ -160,25 +180,25 @@ Text::Boxes TextLayout::getBoxes() const {
     return {{width > 0 ? width : bounds.x + bounds.width, bounds.y + bounds.height}, bounds};
 }
 
+size_t TextLayout::lineOf(int index) const {
+    auto next = std::upper_bound(lines.begin(), lines.end(), index, [](int i, const Line& l) { return i < l.start; });
+    return next == lines.begin() ? 0 : static_cast<size_t>(next - lines.begin()) - 1;
+}
+
 PangoRectangle TextLayout::indexToPos(int index) const {
     PangoRectangle r{};
     if (lines.empty()) {
         pango_layout_index_to_pos(source.get(), index, &r);
         return r;
     }
-    const Line* target = &lines.front();
-    for (const auto& line: lines) {
-        if (line.start > index)
-            break;
-        target = &line;
-    }
-    pango_layout_index_to_pos(target->layout.get(), std::clamp(index - target->start, 0, target->end - target->start),
-                              &r);
+    const Line* target = &lines[lineOf(index)];
+    const int first = target->line->start_index;
+    const int local = std::clamp(index - target->layoutStart, first, first + target->line->length);
+    pango_layout_index_to_pos(target->layout.get(), local, &r);
     // index_to_pos may choose the next Pango line at a soft wrap. Query x on
-    // the first line instead, and keep the row chosen by our global mapping.
+    // the row's line instead, and keep the row chosen by our global mapping.
     int x;
-    pango_layout_line_index_to_x(pango_layout_get_line_readonly(target->layout.get(), 0),
-                                 std::clamp(index - target->start, 0, target->end - target->start), false, &x);
+    pango_layout_line_index_to_x(target->line, local, false, &x);
     r.x = x + round_cast<int>(target->x * PANGO_SCALE);
     r.y = round_cast<int>(target->y * PANGO_SCALE);
     return r;
@@ -201,8 +221,7 @@ void TextLayout::indexToLineX(int index, int& line, int& x) const {
         pango_layout_index_to_line_x(source.get(), index, false, &line, &x);
         return;
     }
-    line = 0;
-    for (size_t i = 0; i < lines.size() && lines[i].start <= index; ++i) line = static_cast<int>(i);
+    line = static_cast<int>(lineOf(index));
     x = indexToPos(index).x;
 }
 
@@ -217,8 +236,7 @@ bool TextLayout::lineXToIndex(int number, int x, int& index, int& trailing) cons
     if (number < 0 || static_cast<size_t>(number) >= lines.size())
         return false;
     const auto& row = lines[number];
-    pango_layout_line_x_to_index(pango_layout_get_line_readonly(row.layout.get(), 0),
-                                 x - round_cast<int>(row.x * PANGO_SCALE), &index, &trailing);
-    index += row.start;
+    pango_layout_line_x_to_index(row.line, x - round_cast<int>(row.x * PANGO_SCALE), &index, &trailing);
+    index += row.layoutStart;
     return true;
 }

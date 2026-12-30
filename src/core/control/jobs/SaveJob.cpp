@@ -50,10 +50,7 @@ void SaveJob::updatePreview(Control* control) {
     Document* doc = control->getDocument();
     xoj::util::CairoSurfaceSPtr crBuffer;
 
-    doc->lock_shared();
-    if (doc->getPageCount() > 0) {
-        PageRef page = doc->getPage(0);
-
+    if (PageRef page = doc->copyPage(0)) {
         double width = page->getWidth();
         double height = page->getHeight();
 
@@ -92,7 +89,6 @@ void SaveJob::updatePreview(Control* control) {
         view.drawPage(page, cr, true /* don't render erasable */, flags);
         cairo_destroy(cr);
     }
-    doc->unlock_shared();
 
     doc->lock();
     doc->setPreview(std::move(crBuffer));
