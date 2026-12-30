@@ -48,10 +48,11 @@ auto TexImage::getNativeSize() const -> xoj::util::Size<double> {
             return {0, 0};
         }
 
-        PopplerPage* page = poppler_document_get_page(pdf.get(), 0);
+        // The page holds the document
+        xoj::util::GObjectSPtr<PopplerPage> page(poppler_document_get_page(pdf.get(), 0), xoj::util::adopt);
 
         xoj::util::Size<double> res{0, 0};
-        poppler_page_get_size(page, &res.width, &res.height);
+        poppler_page_get_size(page.get(), &res.width, &res.height);
         return res;
     }
     if (image) {

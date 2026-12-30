@@ -2,11 +2,23 @@
 #include <gtest/gtest.h>
 
 #include "model/Layer.h"
+#include "model/Link.h"
 #include "model/PageType.h"
 #include "model/XojPage.h"
 #include "util/Color.h"
 
 namespace {
+
+TEST(XojPageTest, CopiedLinksKeepTheirAlignment) {
+    XojPage page(500.0, 700.0);
+    auto link = std::make_unique<Link>();
+    link->setAlignment(TextAlignment::RIGHT);
+    page.getSelectedLayer()->addElement(std::move(link));
+    const XojPage copy(page);
+    const auto* copied = dynamic_cast<const Link*>(copy.getLayersView()[0]->getElementsView()[0]);
+    ASSERT_NE(copied, nullptr);
+    EXPECT_EQ(copied->getAlignment(), TextAlignment::RIGHT);
+}
 
 TEST(XojPageHighlighterOperatorTest, DefaultPageUsesLightBackgroundOperator) {
     // XojPage defaults bgType to Lined and backgroundColor to Colors::white
