@@ -19,16 +19,16 @@ auto Element::getType() const -> ElementType { return this->type; }
 
 auto Element::getBoundingBox() const -> const Rectangle<double>& {
     if (!this->sizeCalculated) {
-        this->sizeCalculated = true;
         calcSize();
+        this->sizeCalculated = true;
     }
     return this->boundingBox;
 }
 
 auto Element::getSnappedBounds() const -> const Rectangle<double>& {
     if (!this->sizeCalculated) {
-        this->sizeCalculated = true;
         calcSize();
+        this->sizeCalculated = true;
     }
     return this->snappedBounds;
 }

@@ -268,6 +268,13 @@ private:
      */
     Text* oldtext;
 
+    /**
+     * Lays texts out again that follow the page or flow around drawings. Runs once, after the current batch of changes.
+     */
+    void scheduleTextReflow();
+    static gboolean reflowText(XojPageView* self);
+    guint reflowSource = 0;  ///< pending call of reflowText()
+
     std::atomic<bool> visible = false;  ///< Written by the UI thread, read by the render thread
     bool selected = false;
 

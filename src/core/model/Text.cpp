@@ -16,6 +16,7 @@
 #include "util/Stacktrace.h"      // for Stacktrace
 #include "util/StringUtils.h"
 #include "util/matrix/RectangleMultiply.h"
+#include "util/raii/CStringWrapper.h"
 #include "util/raii/GObjectSPtr.h"
 #include "util/safe_casts.h"                      // for round_cast
 #include "util/serializing/ObjectInputStream.h"   // for ObjectInputStream
@@ -200,16 +201,28 @@ auto Text::findText(const std::string& search) const -> std::vector<XojPdfRectan
     }
 
     auto layout = createLayout();
-    std::string folded = StringUtils::toLowerCase(text);
+    // Folding does not depend on neighbours or language, so each byte can be traced back to its character
+    auto fold = [](const char* from, const char* to) {
+        auto part = xoj::util::OwnedCString::assumeOwnership(g_utf8_casefold(from, to - from));
+        return std::string(part.get());
+    };
+    std::string folded;
     std::vector<int> starts, ends;
     for (const char* p = text.c_str(); *p;) {
         const char* next = g_utf8_next_char(p);
-        auto part = StringUtils::toLowerCase(std::string(p, next));
+        const auto part = fold(p, next);
+        folded += part;
         starts.insert(starts.end(), part.size(), static_cast<int>(p - text.c_str()));
         ends.insert(ends.end(), part.size(), static_cast<int>(next - text.c_str()));
         p = next;
     }
-    std::string pattern = StringUtils::toLowerCase(search);
+    std::string pattern;
+    for (const char* p = search.c_str(); *p; p = g_utf8_next_char(p)) {
+        pattern += fold(p, g_utf8_next_char(p));
+    }
+    if (pattern.empty()) {
+        return {};
+    }
     std::vector<XojPdfRectangle> list;
     for (size_t pos = folded.find(pattern); pos != std::string::npos; pos = folded.find(pattern, pos + 1)) {
         const int begin = starts[pos];
@@ -328,7 +341,10 @@ bool Text::updateLayoutContext(const XojPage& page) {
                 auto local = inverse * b;
                 local.x -= layoutOffset.x;
                 local.y -= layoutOffset.y;
-                obstacles.push_back(local);
+                // Only what can touch a row of this text
+                if (local.y + local.height > 0 && local.x + local.width > 0 && local.x < wrapWidth) {
+                    obstacles.push_back(local);
+                }
             }
         }
     }

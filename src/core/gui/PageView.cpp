@@ -111,6 +111,9 @@ XojPageView::XojPageView(XournalView* xournal, const PageRef& page):
 
 XojPageView::~XojPageView() {
     this->unregisterFromHandler();
+    if (this->reflowSource) {
+        g_source_remove(this->reflowSource);
+    }
 
     this->xournal->getControl()->getScheduler()->removePage(this);
 
@@ -856,7 +859,28 @@ auto XojPageView::onKeyReleaseEvent(const KeyEvent& event) -> bool {
     return false;
 }
 
+void XojPageView::scheduleTextReflow() {
+    if (!this->reflowSource && this->page->hasPageLayoutText()) {
+        this->reflowSource =
+                g_idle_add_full(G_PRIORITY_HIGH_IDLE, xoj::util::wrap_for_once_v<reflowText>, this, nullptr);
+    }
+}
+
+auto XojPageView::reflowText(XojPageView* self) -> gboolean {
+    self->reflowSource = 0;
+    bool changed = false;
+    {
+        std::lock_guard lock(*self->xournal->getDocument());
+        changed = self->page->refreshTextLayout();
+    }
+    if (changed) {
+        self->page->firePageChanged();
+    }
+    return G_SOURCE_REMOVE;
+}
+
 void XojPageView::rerenderPage(bool sizeChanged) {
+    scheduleTextReflow();
     this->rerenderComplete = true;
     this->sizeChanged = sizeChanged;
     this->xournal->getControl()->getScheduler()->addRerenderPage(this);
@@ -926,6 +950,7 @@ auto XojPageView::toWidgetCoordinates(const xoj::util::Rectangle<double>& r) con
 }
 
 void XojPageView::rerenderRect(double x, double y, double width, double height) {
+    scheduleTextReflow();
     if (this->rerenderComplete) {
         return;
     }
@@ -1190,6 +1215,8 @@ void XojPageView::elementChanged(const Element* elem) {
                             getVisiblePart().contains(elem->getBoundingBox());
     if (!noRerender) {
         rerenderElement(elem);
+    } else {
+        scheduleTextReflow();
     }
 }
 

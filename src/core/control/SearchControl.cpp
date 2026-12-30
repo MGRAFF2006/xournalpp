@@ -23,16 +23,17 @@ void SearchControl::pageChanged() {
         return;
     const size_t index = highlightRect ? static_cast<size_t>(highlightRect - results.data()) + 1 : 0;
     auto query = std::exchange(currentText, {});
-    search(query, index, nullptr, nullptr);
+    XojPdfRectangle current;  // asking for it keeps the highlight
+    search(query, index, nullptr, &current);
 }
 
 auto SearchControl::search(const std::string& text, size_t index, size_t* occurrences, XojPdfRectangle* matchRect)
         -> bool {
     this->highlightRect = nullptr;
     if (text.empty()) {
+        this->currentText.clear();
         if (!this->results.empty()) {
             this->results.clear();
-            this->currentText.clear();
             this->viewPool->dispatch(xoj::view::SearchResultView::SEARCH_CHANGED_NOTIFICATION);
         }
         return true;
@@ -43,7 +44,11 @@ auto SearchControl::search(const std::string& text, size_t index, size_t* occurr
         this->currentText = text;
 
         if (this->pdf) {
-            this->results = this->pdf->findText(text);
+            if (text != this->pdfQuery) {
+                this->pdfQuery = text;
+                this->pdfResults = this->pdf->findText(text);
+            }
+            this->results = this->pdfResults;
         }
 
         for (Layer* l: this->page->getLayers()) {

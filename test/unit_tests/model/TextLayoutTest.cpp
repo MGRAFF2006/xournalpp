@@ -1,4 +1,8 @@
+#include <chrono>
 #include <cmath>
+#include <limits>
+#include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 #include <pango/pangocairo.h>
@@ -28,13 +32,14 @@ TEST(TextLayout, SearchTracksReflowAndUnicodeOffsets) {
     stroke->addPoint(Point(180, 140));
     auto* drawing = stroke.get();
     layer->addElement(std::move(stroke));
-    page->firePageChanged();
+    page->refreshTextLayout();
     SearchControl search(page, {});
     size_t count = 0;
     XojPdfRectangle result;
     ASSERT_TRUE(search.search("word", 1, &count, &result));
     EXPECT_EQ(count, 2);
     drawing->move(200, 0);
+    page->refreshTextLayout();
     page->fireElementChanged(drawing);
     ASSERT_EQ(search.getResults().size(), 2);
     EXPECT_LT(search.getResults()[0].x1, result.x1);
@@ -52,7 +57,7 @@ TEST(TextLayout, RuledMarginsBaselinesAndReversiblePageSettings) {
     text.setTransformation(Matrix::TRANSLATION(10, 92));
     text.setText("Words follow the lines and stay inside the page margin. ALongWordWithoutSpacesMustAlsoWrap.");
     page.getSelectedLayer()->addElement(std::move(owned));
-    page.firePageChanged();
+    page.refreshTextLayout();
     auto layout = text.createLayout();
     auto font = text.createPangoLayout();
     const double baseline = static_cast<double>(pango_layout_get_baseline(font.get())) / PANGO_SCALE;
@@ -67,10 +72,10 @@ TEST(TextLayout, RuledMarginsBaselinesAndReversiblePageSettings) {
     auto background = page.getBackgroundType();
     background.config = "r1=40,m1=-50";
     page.setBackgroundType(background);
-    page.firePageChanged();
+    page.refreshTextLayout();
     EXPECT_NE(text.createLayout().indexToPos(0).x, first.x);
     page.setBackgroundType(PageType(PageTypeFormat::Lined));
-    page.firePageChanged();
+    page.refreshTextLayout();
     const auto restored = text.createLayout().indexToPos(0);
     EXPECT_EQ(first.x, restored.x);
     EXPECT_EQ(first.y, restored.y);
@@ -94,27 +99,25 @@ TEST(TextLayout, DrawingMoveRemovalAndVisibilityReflowWithoutChangingText) {
     stroke->addPoint(Point(180, 140));
     auto* drawing = stroke.get();
     layer->addElement(std::move(stroke));
-    page.fireElementChanged(drawing);
+    page.refreshTextLayout();
     const auto wrapped = text.createLayout().indexToPos(0);
     EXPECT_GT(static_cast<double>(wrapped.x) / PANGO_SCALE, 110);
     drawing->move(180, 0);
-    page.fireElementsChanged({drawing});
+    page.refreshTextLayout();
     EXPECT_EQ(text.createLayout().indexToPos(0).x, 0);
     drawing->move(-180, 0);
-    page.firePageChanged();
+    page.refreshTextLayout();
     EXPECT_EQ(text.createLayout().indexToPos(0).x, wrapped.x);
     layer->setVisible(false);
-    page.firePageChanged();
+    page.refreshTextLayout();
     EXPECT_EQ(text.createLayout().indexToPos(0).x, 0);
     layer->setVisible(true);
-    page.firePageChanged();
+    page.refreshTextLayout();
     auto removed = layer->removeElement(drawing);
-    Range dirty(70, 80, 180, 140);
-    page.fireRangeChanged(dirty);
+    page.refreshTextLayout();
     EXPECT_EQ(text.createLayout().indexToPos(0).x, 0);
     layer->addElement(std::move(removed.e));
-    xoj::util::Rectangle<double> dirtyRect{70, 80, 110, 60};
-    page.fireRectChanged(dirtyRect);
+    page.refreshTextLayout();
     EXPECT_EQ(text.createLayout().indexToPos(0).x, wrapped.x);
     EXPECT_EQ(text.getText(), "Some text wraps around a drawing, then returns to the full width below it.");
 }
@@ -170,4 +173,129 @@ TEST(TextLayout, CloneAndInternalSerializationPreserveOptionalFlags) {
             EXPECT_FALSE(restored.getJustify());
         }
     }
+}
+
+/// Byte offsets at which rows begin
+static auto rowStarts(const TextLayout& layout, const std::string& text) -> std::vector<int> {
+    std::vector<int> starts;
+    int last = -1;
+    for (int i = 0; i <= static_cast<int>(text.size()); ++i) {
+        int row, x;
+        layout.indexToLineX(i, row, x);
+        if (row != last) {
+            starts.push_back(i);
+            last = row;
+        }
+    }
+    return starts;
+}
+
+TEST(TextLayout, AlwaysEndsBelowASlantedDrawing) {
+    // Rounding made the row below this stroke the blocked one again
+    for (double y = 280; y < 282; y += 0.05) {
+        XojPage page(300, 600);
+        PageType type(PageTypeFormat::Lined);
+        type.config = "r1=24.2";
+        page.setBackgroundType(type);
+        auto owned = std::make_unique<Text>();
+        auto& text = *owned;
+        text.setText("Some words that have to find a place below the drawing.");
+        text.setTransformation(Matrix::TRANSLATION(72, 68));
+        text.setFollowPage(true);
+        text.setFlowAroundDrawings(true);
+        page.getSelectedLayer()->addElement(std::move(owned));
+        auto stroke = std::make_unique<Stroke>();
+        stroke->setWidth(2);
+        stroke->addPoint(Point(70, 60));
+        stroke->addPoint(Point(285, y));
+        const double bottom = stroke->getBoundingBox().y + stroke->getBoundingBox().height;
+        page.getSelectedLayer()->addElement(std::move(stroke));
+        page.refreshTextLayout();
+        EXPECT_GT(text.getVisibleOrigin().y + static_cast<double>(text.createLayout().indexToPos(0).y) / PANGO_SCALE,
+                  bottom - 1);
+    }
+}
+
+TEST(TextLayout, EndsWhereThereIsNoPlace) {
+    Text text;
+    text.setText("Nowhere to go");
+    text.setWrap(100);
+    auto source = text.createPangoLayout();
+    pango_layout_set_text(source.get(), text.getText().c_str(), -1);
+    const double endless = std::numeric_limits<double>::infinity();
+    TextLayout(source.get(), 100, 24, {{0, 0, 100, endless}}).getBoxes();
+    TextLayout(source.get(), 100, 24, {{0, 0, 100, 1e300}}).getBoxes();
+}
+
+TEST(TextLayout, BreaksRowsWherePangoDoes) {
+    std::string words;
+    for (int i = 0; i < 700; ++i) {
+        words += std::string(1 + static_cast<size_t>(i * 7 % 11), static_cast<char>('a' + i % 26)) + (i % 40 == 39 ? "\n" : " ");
+    }
+    for (const std::string& content:
+         {words, std::string("a\n\nb\n"), std::string("\n"), std::string(""), std::string(3000, 'x'),
+          std::string("Größenmaßstäbe für überlange Donaudampfschifffahrtsgesellschaften, 世界世界世界世界世界世界世界")}) {
+        for (double width: {24., 90., 508.}) {
+            Text text;
+            text.setText(content);
+            text.setWrap(width);
+            auto source = text.createPangoLayout();
+            pango_layout_set_wrap(source.get(), PANGO_WRAP_WORD_CHAR);
+            pango_layout_set_text(source.get(), content.c_str(), -1);
+            std::vector<int> expected;
+            for (int i = 0; auto* line = pango_layout_get_line_readonly(source.get(), i); ++i) {
+                expected.push_back(line->start_index);
+            }
+            EXPECT_EQ(rowStarts(TextLayout(source.get(), width, 24, {}), content), expected)
+                    << content.substr(0, 20) << " at width " << width;
+        }
+    }
+}
+
+TEST(TextLayout, LongParagraphsStayQuick) {
+    Text text;
+    std::string content;
+    while (content.size() < 30000) {
+        content += "ordinary words ";
+    }
+    text.setText(content);
+    text.setWrap(24);
+    auto source = text.createPangoLayout();
+    pango_layout_set_text(source.get(), content.c_str(), -1);
+    const auto start = std::chrono::steady_clock::now();
+    TextLayout layout(source.get(), 24, 24, {});
+    // Shaping the rest of the paragraph for every row took minutes
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(20));
+}
+
+TEST(TextLayout, SearchHandlesCharactersThatChangeLength) {
+    Text text;
+    text.setText("I\u0301x stra\u00dfe \u0130x");
+    EXPECT_EQ(text.findText("x").size(), 2);
+    EXPECT_EQ(text.findText("STRASSE").size(), 1);
+    EXPECT_EQ(text.findText("nothing").size(), 0);
+}
+
+TEST(TextLayout, SearchStaysClosedAndKeepsItsHighlight) {
+    auto page = std::make_shared<XojPage>(300, 600);
+    auto add = [&](const char* words, double y) {
+        auto text = std::make_unique<Text>();
+        text->setText(words);
+        text->setTransformation(Matrix::TRANSLATION(72, y));
+        page->getSelectedLayer()->addElement(std::move(text));
+        page->firePageChanged();
+    };
+    add("word word", 100);
+    SearchControl search(page, {});
+    size_t count = 0;
+    XojPdfRectangle second;
+    ASSERT_TRUE(search.search("word", 2, &count, &second));
+    add("other", 200);
+    ASSERT_NE(search.getHighlightRect(), nullptr);
+    EXPECT_EQ(search.getHighlightRect()->x1, second.x1);
+
+    EXPECT_FALSE(search.search("absent", 1, &count, &second));
+    search.search("", 0, nullptr, nullptr);
+    add("absent", 300);
+    EXPECT_TRUE(search.getResults().empty());
 }

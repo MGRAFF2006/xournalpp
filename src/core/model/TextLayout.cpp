@@ -12,6 +12,13 @@
 
 using xoj::util::Rectangle;
 
+/// Whether a new word begins at this byte. In a very long word without spaces every character counts.
+static bool isWordStart(const char* text, int index) {
+    const auto c = static_cast<unsigned char>(text[index]);
+    const bool characterStart = (c & 0xC0U) != 0x80U;
+    return characterStart && (text[index - 1] == ' ' || index % 512 == 0 || c >= 0x80U);
+}
+
 TextLayout::TextLayout(PangoLayout* src, double width, double spacing, const std::vector<Rectangle<double>>& obstacles,
                        xoj::util::Point<double> origin):
         source(src, xoj::util::ref), width(width) {
@@ -28,54 +35,73 @@ TextLayout::TextLayout(PangoLayout* src, double width, double spacing, const std
     const double baseline = static_cast<double>(pango_layout_get_baseline(probe.get())) / PANGO_SCALE;
     const double step = spacing > 0 ? std::ceil(height / spacing) * spacing : height;
     const double available = width > 0 ? width : 500;
-    double y = 0;
+    // Rows are counted, as sums of fractions would drift off the page's lines
+    int row = 0;
     int offset = 0;
-    do {
+    while (offset <= length) {
+        const double y = row * step;
         // Use the widest clear interval on this row. A fully blocked row is
         // skipped; the text resumes below the drawing without changing bytes.
         std::vector<std::pair<double, double>> spans{{0, available}};
+        double bottom = std::numeric_limits<double>::infinity();
         for (const auto& box: obstacles) {
             if (box.y >= y + height || box.y + box.height <= y) {
                 continue;
             }
+            bottom = std::min(bottom, box.y + box.height);
             std::vector<std::pair<double, double>> clear;
             for (auto [left, right]: spans) {
-                if (box.x > left)
+                if (box.x > left) {
                     clear.emplace_back(left, std::min(right, box.x));
-                if (box.x + box.width < right)
+                }
+                if (box.x + box.width < right) {
                     clear.emplace_back(std::max(left, box.x + box.width), right);
+                }
             }
             spans = std::move(clear);
         }
         auto best = std::max_element(spans.begin(), spans.end(),
                                      [](auto a, auto b) { return a.second - a.first < b.second - b.first; });
         if (best == spans.end() || best->second - best->first < std::min(available, height)) {
-            double bottom = std::numeric_limits<double>::infinity();
-            for (const auto& box: obstacles) {
-                if (box.y < y + height && box.y + box.height > y)
-                    bottom = std::min(bottom, box.y + box.height);
+            // At least one row further, whatever rounding makes of the division
+            row = std::max(row + 1, static_cast<int>(std::ceil(std::min(bottom / step, 1e6))));
+            if (row >= 1e6) {
+                break;  // Something reaches down endlessly. There is no place for the rest of the text.
             }
-            y = std::ceil(bottom / step) * step;
             continue;
         }
-        auto layout = xoj::util::GObjectSPtr<PangoLayout>(pango_layout_copy(src), xoj::util::adopt);
-        pango_layout_set_width(layout.get(), round_cast<int>((best->second - best->first) * PANGO_SCALE));
-        pango_layout_set_wrap(layout.get(), PANGO_WRAP_WORD_CHAR);
-        // ponytail: suffix shaping is quadratic within a single paragraph;
-        // use bounded shaping windows if long paragraphs become a bottleneck.
-        // Only shape the current paragraph. Keeping following paragraphs in
-        // every row's layout would make long notes needlessly expensive.
-        const char* paragraphEnd = std::strchr(text + offset, '\n');
-        const int remaining = paragraphEnd ? static_cast<int>(paragraphEnd - text - offset + 1) : length - offset;
-        pango_layout_set_text(layout.get(), text + offset, remaining);
-        if (auto* attrs = pango_layout_get_attributes(src)) {
-            auto* slice = pango_attr_list_copy(attrs);
-            pango_attr_list_update(slice, 0, offset, 0);
-            pango_layout_set_attributes(layout.get(), slice);
-            pango_attr_list_unref(slice);
+        const double rowWidth = best->second - best->first;
+
+        // Shape what fills a few rows, not the whole rest of the paragraph for every row
+        const char* start = text + offset;
+        const char* paragraphEnd = std::strchr(start, '\n');
+        const int remaining = paragraphEnd ? static_cast<int>(paragraphEnd - start + 1) : length - offset;
+        int shaped = std::min(remaining, 64 + static_cast<int>(16 * rowWidth / height));
+        xoj::util::GObjectSPtr<PangoLayout> layout;
+        PangoLayoutLine* first = nullptr;
+        PangoLayoutLine* next = nullptr;
+        while (true) {
+            while (shaped < remaining && !isWordStart(start, shaped)) {
+                ++shaped;
+            }
+            layout.reset(pango_layout_copy(src), xoj::util::adopt);
+            pango_layout_set_width(layout.get(), round_cast<int>(rowWidth * PANGO_SCALE));
+            pango_layout_set_wrap(layout.get(), PANGO_WRAP_WORD_CHAR);
+            pango_layout_set_text(layout.get(), start, shaped);
+            if (auto* attrs = pango_layout_get_attributes(src)) {
+                auto* slice = pango_attr_list_copy(attrs);
+                pango_attr_list_update(slice, 0, offset, 0);
+                pango_layout_set_attributes(layout.get(), slice);
+                pango_attr_list_unref(slice);
+            }
+            first = pango_layout_get_line_readonly(layout.get(), 0);
+            next = pango_layout_get_line_readonly(layout.get(), 1);
+            // The first row is final once something follows it
+            if (next || shaped >= remaining) {
+                break;
+            }
+            shaped = std::min(remaining, 2 * shaped);
         }
-        auto* first = pango_layout_get_line_readonly(layout.get(), 0);
-        auto* next = pango_layout_get_line_readonly(layout.get(), 1);
         const int consumed = next ? next->start_index : remaining;
         int x = 0;
         // This includes alignment and the automatic paragraph direction.
@@ -85,10 +111,11 @@ TextLayout::TextLayout(PangoLayout* src, double width, double spacing, const std
         const double lineX = best->first + static_cast<double>(pos.x - x) / PANGO_SCALE;
         lines.push_back({std::move(layout), offset, offset + first->length, lineX, y, baseline});
         offset += consumed;
-        y += step;
-        if (!next)
-            break;
-    } while (offset <= length);
+        ++row;
+        if (!next) {
+            break;  // A line break always has a next line, so this was the last paragraph
+        }
+    }
     for (auto& line: lines) {
         line.x += origin.x;
         line.y += origin.y;

@@ -54,5 +54,8 @@ private:
     XojPdfRectangle* highlightRect = nullptr;
 
     std::vector<XojPdfRectangle> results;
+    /// Matches in the PDF behind the page. They stay the same when something is written on the page.
+    std::vector<XojPdfRectangle> pdfResults;
+    std::string pdfQuery;
     std::shared_ptr<xoj::util::DispatchPool<xoj::view::SearchResultView>> viewPool;
 };

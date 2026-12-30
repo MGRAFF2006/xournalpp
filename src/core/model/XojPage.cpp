@@ -2,7 +2,6 @@
 
 #include <algorithm>  // for find, transform
 #include <iterator>   // for back_insert_iterator, back_inserter, begin
-#include <mutex>
 #include <utility>  // for move
 
 #include "model/Layer.h"     // for Layer, Layer::Index
@@ -212,18 +211,4 @@ bool XojPage::refreshTextLayout() {
         }
     }
     return changed;
-}
-
-bool XojPage::prepareTextLayoutChange(bool documentAlreadyLocked) {
-    // Called after every stroke. Only the UI thread changes elements, so it can look without the lock, and
-    // does not wait for a running render job on pages without such text.
-    if (!hasPageLayoutText()) {
-        return false;
-    }
-    auto mutex = documentMutex.lock();
-    std::unique_lock<std::shared_mutex> lock;
-    if (mutex && !documentAlreadyLocked) {
-        lock = std::unique_lock(*mutex);
-    }
-    return refreshTextLayout();
 }
