@@ -1233,6 +1233,37 @@ TEST(ControlLoadHandler, SavesReleasedFileVersionUnlessNewerContentNeedsMore) {
     EXPECT_NE(saveAndReadTags(*links).first.find("fileversion=\"5\""), std::string::npos);
 }
 
+TEST(ControlLoadHandler, SavesTextWhereThePagePutsItNow) {
+    auto doc = loadTestDocument(GET_TESTFILE(u8"load/text-fileversion-4.xopp"));
+    ASSERT_TRUE(doc);
+    auto page = doc->getPage(0);
+    page->setSize(600, 800);
+    page->setBackgroundType(PageType(PageTypeFormat::Plain));
+    auto* text = dynamic_cast<Text*>(page->getSelectedLayer()->getElements().front().get());
+    ASSERT_TRUE(text);
+    text->setFollowPage(true);
+    text->setTransformation(xoj::util::Matrix::TRANSLATION(10, 25));
+    page->refreshTextLayout();
+    // Xournal++ 1.3 shows the text at these coordinates, also if nothing was laid out again before saving
+    page->setBackgroundType(PageType(PageTypeFormat::Lined));
+    const auto tag = saveAndReadTags(*doc).second;
+    EXPECT_NE(tag.find(" x=\"72\""), std::string::npos) << tag;
+    EXPECT_EQ(tag.find(" wrap="), std::string::npos) << tag;
+    page->refreshTextLayout();
+    EXPECT_EQ(saveAndReadTags(*doc).second, tag);
+}
+
+TEST(ControlLoadHandler, ScaledTextKeepsItsRows) {
+    auto doc = loadTestDocument(GET_TESTFILE(u8"load/text-fileversion-4.xopp"));
+    ASSERT_TRUE(doc);
+    auto* text = dynamic_cast<Text*>(doc->getPage(0)->getSelectedLayer()->getElements().front().get());
+    ASSERT_TRUE(text);
+    text->setText("Words that need several rows because the box is narrow.");
+    text->setWrap(110);
+    text->setTransformation({2, 0, 0, 2, {50, 60}});
+    checkSaveAndReload(doc);
+}
+
 TEST(ControlLoadHandler, MirroredPicturesStayMirrored) {
     for (const auto& matrix: {xoj::util::Matrix{12, 0, 0, -12, {50, 90}}, xoj::util::Matrix{-12, 0, 0, 12, {90, 50}},
                               xoj::util::Matrix{-12, 0, 0, -12, {90, 90}}}) {
