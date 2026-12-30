@@ -838,12 +838,23 @@ int core_save(const char* path) {
     save.saveTo(path);
     session->doc->setFilepath(before);
     error = save.getErrorMessage();
+    for (const auto& file: save.getAttachments()) {
+        if (error.empty() && file.string().ends_with(".bg.pdf")) {
+            session->doc->setPdfAttributes(file, true);  // so that the next time finds it there
+        }
+    }
     return error.empty() ? 0 : 1;
 }
 
 int core_save_copy(const char* path) {
     const fs::path target(path);
-    if (core_save(path)) {
+    // The files of the copy are packed and removed
+    const fs::path pdf = session ? session->doc->getPdfFilepath() : fs::path();
+    const bool failed = core_save(path);
+    if (session && session->doc->getPdfPageCount() > 0) {
+        session->doc->setPdfAttributes(pdf, true);
+    }
+    if (failed) {
         return 1;
     }
     const std::string prefix = target.filename().string() + ".";

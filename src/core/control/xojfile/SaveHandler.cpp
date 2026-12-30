@@ -60,6 +60,7 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
     this->firstPdfPageVisited = false;
     this->attachBgId = 1;
     this->attachments.clear();
+    this->ownPdf.reset();
 
     root.reset(new XmlNode(TAG_NAMES[TagType::XOURNAL]));
 
@@ -325,6 +326,35 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l, const XojPage& p) {
     }
 }
 
+void SaveHandler::attachPdf(const Document& doc, const fs::path& filepath) {
+    attachments.push_back(filepath);
+    std::error_code ignored;
+    if (doc.getPdfPageCount() == 0 || fs::equivalent(doc.getPdfFilepath(), filepath, ignored)) {
+        return;  // The PDF is missing, or it is this file
+    }
+    // There can be a file with another PDF. The document may still read from its own, so never write into one.
+    auto written = filepath;
+    written += "~";
+    GError* error = nullptr;
+    std::string reason;
+    if (!doc.getPdfDocument().save(written, &error)) {
+        reason = error ? error->message : "";
+    } else {
+        std::error_code failed;
+        fs::rename(written, filepath, failed);
+        if (!failed) {
+            return;
+        }
+        reason = failed.message();
+    }
+    g_clear_error(&error);
+    fs::remove(written, ignored);
+    if (!this->errorMessage.empty()) {
+        this->errorMessage += "\n";
+    }
+    this->errorMessage += FS(_F("Could not write background \"{1}\", {2}") % filepath.u8string() % reason);
+}
+
 void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, int id, const fs::path& target) {
     auto* page = new XmlNode(TAG_NAMES[TagType::PAGE]);
     root->addChild(page);
@@ -349,28 +379,20 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
         if (!firstPdfPageVisited) {
             firstPdfPageVisited = true;
 
-            if (doc->isAttachPdf()) {
+            // An autosave or emergency save does not need a copy of a PDF that is on disk
+            const auto& pdf = doc->getPdfFilepath();
+            const bool isOwnFile = target == doc->getFilepath();
+            std::error_code ignored;
+            if (doc->isAttachPdf() && (isOwnFile || !pdf.is_absolute() || !fs::is_regular_file(pdf, ignored))) {
                 background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ATTACH]);
+                background->setAttrib(xoj::xml_attrs::FILENAME_STR, "bg.pdf");
                 // Beside the file that refers to it, which is not the document's own for an autosave
                 auto filepath = target;
                 Util::clearExtensions(filepath);
                 filepath += ".xopp.bg.pdf";
-                background->setAttrib(xoj::xml_attrs::FILENAME_STR, "bg.pdf");
-
-                GError* error = nullptr;
-                if (!exists(filepath)) {
-                    doc->getPdfDocument().save(filepath, &error);
-                }
-                attachments.push_back(filepath);
-
-                if (error) {
-                    if (!this->errorMessage.empty()) {
-                        this->errorMessage += "\n";
-                    }
-                    this->errorMessage +=
-                            FS(_F("Could not write background \"{1}\", {2}") % filepath.u8string() % error->message);
-
-                    g_error_free(error);
+                attachPdf(*doc, filepath);
+                if (isOwnFile) {
+                    ownPdf = filepath;
                 }
             } else {
                 // "absolute" just means path. For backward compatibility, it is hard to change the word
@@ -483,6 +505,9 @@ void SaveHandler::saveTo(OutputStream* out, const fs::path& filepath, ProgressLi
 }
 
 void SaveHandler::updateDocumentInfo(Document* doc) {
+    if (ownPdf && doc->getPdfPageCount() > 0 && errorMessage.empty()) {
+        doc->setPdfAttributes(*ownPdf, true);  // Up to date from now on
+    }
     for (auto& info: backgroundImages) {
         if (info.newPath) {
             info.image.setFilepath(std::move(info.newPath.value()));

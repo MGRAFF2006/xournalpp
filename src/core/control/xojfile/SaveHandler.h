@@ -71,6 +71,7 @@ protected:
      */
     virtual void visitStrokeExtended(XmlPointNode* stroke, const Stroke* s);
 
+    void attachPdf(const Document& doc, const fs::path& filepath);
     virtual void writeHeader();
     /// Called once all pages are visited
     virtual void writeFileVersion();
@@ -93,4 +94,5 @@ protected:
     };
     std::vector<ImageInfo> backgroundImages{};
     std::vector<fs::path> attachments;
+    std::optional<fs::path> ownPdf;  ///< The attached PDF, if the document itself is saved
 };

@@ -10,6 +10,7 @@
 #include "control/layer/LayerController.h"
 #include "control/tools/TextEditor.h"
 #include "control/xojfile/LoadHandler.h"
+#include "control/xojfile/SaveHandler.h"
 #include "gui/GladeSearchpath.h"
 #include "gui/MainWindow.h"
 #include "gui/PageView.h"
@@ -310,21 +311,46 @@ class AutosaveWithAttachments: public PageViewTest {
             EXPECT_NE(loader.loadDocument(file)->getPage(0)->getBackgroundImage().getPixbuf(), nullptr);
         }
 
-        // Now a PDF instead of the picture
-        LoadHandler source;
-        doc->lock();
-        *doc = *source.loadDocument(fs::path(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp")));
-        doc->setFilepath(folder / "note.xopp");
-        doc->unlock();
-        ASSERT_TRUE(doc->isAttachPdf());
+        // Now a PDF from a package instead of the picture, which is in no file of its own
+        const auto open = [&](const fs::path& path, const char* name) {
+            LoadHandler source;
+            doc->lock();
+            *doc = *source.loadDocument(path);
+            doc->setFilepath(folder / name);
+            doc->unlock();
+            ASSERT_TRUE(doc->isAttachPdf());
+        };
+        const auto expectSamePdf = [&](const fs::path& path) {
+            LoadHandler loader;
+            const auto loaded = loader.loadDocument(path);
+            EXPECT_FALSE(loader.isAttachedPdfMissing());
+            ASSERT_GT(doc->getPdfPageCount(), 0);
+            ASSERT_EQ(loaded->getPdfPageCount(), doc->getPdfPageCount());
+            EXPECT_EQ(loaded->getPdfPage(0)->getWidth(), doc->getPdfPage(0)->getWidth());
+        };
+        open(GET_TESTFILE(u8"packaged_xopp/pdfBackground/new.xopp"), "note.xopp");
         for (int i = 0; i < 2; ++i) {
             autosave();
             EXPECT_EQ(count(), 4 + 2);
-            LoadHandler loader;
-            const auto loaded = loader.loadDocument(file);
-            EXPECT_FALSE(loader.isAttachedPdfMissing());
-            EXPECT_EQ(loaded->getPdfPageCount(), doc->getPdfPageCount());
+            expectSamePdf(file);
         }
+
+        // Another PDF after it. An old one lies where the attached one is to be written
+        open(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp"), "note.xopp");
+        autosave();
+        EXPECT_EQ(count(), 4 + 1) << "it is on disk already";
+        expectSamePdf(file);
+        const auto own = folder / "note.xopp";
+        std::ofstream(own.string() + ".bg.pdf") << "another PDF";
+        SaveHandler save;
+        save.prepareSave(doc, own);
+        save.saveTo(own);
+        save.updateDocumentInfo(doc);
+        EXPECT_EQ(save.getErrorMessage(), "");
+        EXPECT_EQ(doc->getPdfFilepath(), own.string() + ".bg.pdf");
+        expectSamePdf(own);
+        fs::remove(own);
+        fs::remove(own.string() + ".bg.pdf");
 
         control->deleteLastAutosaveFile();
         EXPECT_EQ(count(), 4);
