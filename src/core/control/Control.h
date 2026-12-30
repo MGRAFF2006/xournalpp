@@ -297,7 +297,8 @@ public:
     void block(const std::string& name);
     void unblock();
 
-    void setLastAutosaveFile(fs::path newAutosaveFile);
+    /// attachments lie beside the file and are removed with it
+    void setLastAutosaveFile(fs::path newAutosaveFile, std::vector<fs::path> attachments = {});
     void autosaveFinished();
     void deleteLastAutosaveFile();
 
@@ -526,6 +527,7 @@ private:
     guint autosaveTimeout = 0;
     AutosaveJob* autosave = nullptr;  ///< The one under way. Two would use the same files.
     fs::path lastAutosaveFilename;
+    std::vector<fs::path> lastAutosaveAttachments;
 
     XournalScheduler* scheduler;
 

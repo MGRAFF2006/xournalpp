@@ -231,7 +231,7 @@ struct Control::MissingPdfData {
     fs::path missingFileName;
 };
 
-void Control::setLastAutosaveFile(fs::path newAutosaveFile) {
+void Control::setLastAutosaveFile(fs::path newAutosaveFile, std::vector<fs::path> attachments) {
     try {
         if (!this->lastAutosaveFilename.empty() && !fs::equivalent(newAutosaveFile, this->lastAutosaveFilename) &&
             fs::exists(newAutosaveFile)) {
@@ -241,6 +241,13 @@ void Control::setLastAutosaveFile(fs::path newAutosaveFile) {
         auto fmtstr = FS(_F("Filesystem error: {1}") % e.what());
         Util::execInUiThread([fmtstr, win = getGtkWindow()]() { XojMsgBox::showErrorToUser(win, fmtstr); });
     }
+    for (const auto& file: this->lastAutosaveAttachments) {
+        if (std::find(attachments.begin(), attachments.end(), file) == attachments.end()) {
+            std::error_code ignored;
+            fs::remove(file, ignored);
+        }
+    }
+    this->lastAutosaveAttachments = std::move(attachments);
     this->lastAutosaveFilename = std::move(newAutosaveFile);
 }
 
@@ -254,7 +261,7 @@ void Control::deleteLastAutosaveFile() {
     try {
         if (fs::exists(this->lastAutosaveFilename)) {
             fs::remove(this->lastAutosaveFilename);
-            for (const auto& [file, name]: AutosaveJob::attachments(this->lastAutosaveFilename)) {
+            for (const auto& file: this->lastAutosaveAttachments) {
                 fs::remove(file);
             }
         }
@@ -264,6 +271,7 @@ void Control::deleteLastAutosaveFile() {
         Util::execInUiThread([fmtstr, win = getGtkWindow()]() { XojMsgBox::showErrorToUser(win, fmtstr); });
     }
     this->lastAutosaveFilename.clear();
+    this->lastAutosaveAttachments.clear();
 }
 
 auto Control::checkChangedDocument(Control* control) -> bool {

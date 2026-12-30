@@ -39,9 +39,11 @@ public:
     virtual ~SaveHandler() = default;
 
 public:
-    /// Prepare an XML tree corresponding to the document - Needs read-only access to the Document
     /// Whether released versions (<= 1.3) show the prepared document with mistakes, and warn about it
     bool isForNewerVersions() const { return needsCurrentFileVersion; }
+    /// The files that belong to the saved one and lie beside it: pictures and the PDF behind the pages
+    const std::vector<fs::path>& getAttachments() const { return attachments; }
+    /// Prepare an XML tree corresponding to the document - Needs read-only access to the Document
     void prepareSave(const Document* doc, const fs::path& target);
     /// Writes the XML to the given path. Does not access the Document instance
     void saveTo(const fs::path& filepath, ProgressListener* listener = nullptr);
@@ -90,4 +92,5 @@ protected:
         int newId;
     };
     std::vector<ImageInfo> backgroundImages{};
+    std::vector<fs::path> attachments;
 };

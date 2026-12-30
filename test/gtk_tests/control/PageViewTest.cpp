@@ -1,3 +1,4 @@
+#include <fstream>
 #include <functional>
 
 #include <config-test.h>
@@ -273,30 +274,66 @@ class AutosaveMeetsChanges: public PageViewTest {
 };
 TEST_F(AutosaveMeetsChanges, NeverTakesThemForSaved) {}
 
-class AutosaveWithPicture: public PageViewTest {
+class AutosaveWithAttachments: public PageViewTest {
+    void autosave() {
+        auto* job = new AutosaveJob(control);
+        job->execute();
+        settle();
+        job->unref();
+    }
     void check() override {
-        const auto folder = Util::getTmpDirSubfolder("autosave-test");
-        const auto file = folder / ".picture.autosave.xopp";
+        const auto folder = Util::getTmpDirSubfolder("autosave-attachments");
+        fs::remove_all(folder);
+        fs::create_directories(folder);
+        const auto file = folder / ".note.autosave.xopp";
+        // Files of others that look alike, such as the one that Xournal++ 1.3.8 leaves when it is interrupted
+        const std::vector<fs::path> others = {file.string() + ".swap", file.string() + ".recovered.xopp",
+                                              file.string() + "~.other", file.string() + ".other"};
+        for (const auto& other: others) {
+            std::ofstream(other) << other.string();
+        }
+        const auto count = [&]() { return std::distance(fs::directory_iterator(folder), {}); };
+
         BackgroundImage picture;
         picture.loadFile(fs::path(GET_TESTFILE(u8"images/r90.jpg")), nullptr);
         ASSERT_FALSE(picture.isEmpty());
         picture.setAttach(true);
         page->setBackgroundImage(picture);
         page->setBackgroundType(PageType(PageTypeFormat::Image));
-        control->getDocument()->setFilepath(folder / "picture.xopp");
-
-        auto* job = new AutosaveJob(control);
-        job->execute();
-        settle();
-        job->unref();
+        auto* doc = control->getDocument();
+        doc->setFilepath(folder / "note.xopp");
+        autosave();
         ASSERT_TRUE(fs::exists(file));
-        EXPECT_TRUE(AutosaveJob::attachments(file.string() + "~").empty());
-        LoadHandler loader;
-        const auto loaded = loader.loadDocument(file);
-        EXPECT_NE(loaded->getPage(0)->getBackgroundImage().getPixbuf(), nullptr);
+        EXPECT_EQ(count(), 4 + 2);
+        {
+            LoadHandler loader;
+            EXPECT_NE(loader.loadDocument(file)->getPage(0)->getBackgroundImage().getPixbuf(), nullptr);
+        }
+
+        // Now a PDF instead of the picture
+        LoadHandler source;
+        doc->lock();
+        *doc = *source.loadDocument(fs::path(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp")));
+        doc->setFilepath(folder / "note.xopp");
+        doc->unlock();
+        ASSERT_TRUE(doc->isAttachPdf());
+        for (int i = 0; i < 2; ++i) {
+            autosave();
+            EXPECT_EQ(count(), 4 + 2);
+            LoadHandler loader;
+            const auto loaded = loader.loadDocument(file);
+            EXPECT_FALSE(loader.isAttachedPdfMissing());
+            EXPECT_EQ(loaded->getPdfPageCount(), doc->getPdfPageCount());
+        }
+
         control->deleteLastAutosaveFile();
-        EXPECT_FALSE(fs::exists(file));
-        EXPECT_TRUE(AutosaveJob::attachments(file).empty());
+        EXPECT_EQ(count(), 4);
+        for (const auto& other: others) {
+            std::string content;
+            std::getline(std::ifstream(other), content);
+            EXPECT_EQ(content, other.string());
+        }
+        fs::remove_all(folder);
     }
 };
-TEST_F(AutosaveWithPicture, CanBeOpened) {}
+TEST_F(AutosaveWithAttachments, KeepsThemTogetherAndOthersAlone) {}

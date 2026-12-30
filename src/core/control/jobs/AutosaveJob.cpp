@@ -24,23 +24,22 @@ AutosaveJob::AutosaveJob(Control* control):
 
 AutosaveJob::~AutosaveJob() = default;
 
-auto AutosaveJob::attachments(const fs::path& note) -> std::vector<std::pair<fs::path, std::string>> {
-    const std::string prefix = note.filename().string() + ".";
-    std::vector<std::pair<fs::path, std::string>> res;
-    std::error_code failed;
-    for (fs::directory_iterator it(note.parent_path(), failed), end; !failed && it != end; it.increment(failed)) {
-        if (const auto name = it->path().filename().string(); name.starts_with(prefix)) {
-            res.emplace_back(it->path(), name.substr(prefix.size()));
-        }
-    }
-    return res;
+auto AutosaveJob::published(const fs::path& attachment) const -> fs::path {
+    // Pictures were written beside the temporary file, the PDF is where it belongs
+    const auto prefix = this->written.string() + ".";
+    const auto name = attachment.string();
+    return name.starts_with(prefix) ? fs::path(this->target.string() + "." + name.substr(prefix.size())) : attachment;
 }
 
 void AutosaveJob::discard() {
+    if (this->written.empty()) {
+        return;
+    }
     std::error_code ignored;
-    if (!this->written.empty()) {
-        fs::remove(this->written, ignored);
-        for (const auto& [file, name]: attachments(this->written)) {
+    fs::remove(this->written, ignored);
+    const bool pdfIsUsed = fs::exists(this->target, ignored);
+    for (const auto& file: this->attachments) {
+        if (published(file) != file || !pdfIsUsed) {
             fs::remove(file, ignored);
         }
     }
@@ -63,8 +62,12 @@ void AutosaveJob::afterRun() {
             return;
         }
         std::error_code failed;
-        for (const auto& [file, name]: attachments(this->written)) {
-            fs::rename(file, fs::path(this->target) += "." + name, failed);
+        std::vector<fs::path> beside;
+        for (const auto& file: this->attachments) {
+            beside.push_back(published(file));
+            if (beside.back() != file) {
+                fs::rename(file, beside.back(), failed);
+            }
             if (failed) {
                 break;
             }
@@ -73,7 +76,7 @@ void AutosaveJob::afterRun() {
             fs::rename(this->written, this->target, failed);  // Replaces the one before in one go
         }
         if (!failed) {
-            control->setLastAutosaveFile(this->target);
+            control->setLastAutosaveFile(this->target, std::move(beside));
             // The file may contain some of the changes since. Then it stands for no revision, so save again next time.
             undoRedo->documentAutosaved(now.steps == this->position.steps ? now.revision :
                                                                             UndoRedoHandler::UNKNOWN_REVISION);
@@ -123,6 +126,7 @@ void AutosaveJob::run() {
     handler.updateDocumentInfo(doc);
     doc->unlock();
 
+    this->attachments = handler.getAttachments();
     this->error = handler.getErrorMessage();
     callAfterRun();
 }

@@ -59,6 +59,7 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
 
     this->firstPdfPageVisited = false;
     this->attachBgId = 1;
+    this->attachments.clear();
 
     root.reset(new XmlNode(TAG_NAMES[TagType::XOURNAL]));
 
@@ -350,7 +351,8 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
 
             if (doc->isAttachPdf()) {
                 background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ATTACH]);
-                auto filepath = doc->getFilepath();
+                // Beside the file that refers to it, which is not the document's own for an autosave
+                auto filepath = target;
                 Util::clearExtensions(filepath);
                 filepath += ".xopp.bg.pdf";
                 background->setAttrib(xoj::xml_attrs::FILENAME_STR, "bg.pdf");
@@ -359,6 +361,7 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
                 if (!exists(filepath)) {
                     doc->getPdfDocument().save(filepath, &error);
                 }
+                attachments.push_back(filepath);
 
                 if (error) {
                     if (!this->errorMessage.empty()) {
@@ -464,6 +467,7 @@ void SaveHandler::saveTo(OutputStream* out, const fs::path& filepath, ProgressLi
     for (const auto& info: backgroundImages) {
         if (info.newPath) {
             auto tmpfn = (fs::path(filepath) += ".") += info.newPath.value();
+            attachments.push_back(tmpfn);
             // Are we certain that does not modify the GdkPixbuf?
             if (!gdk_pixbuf_save(const_cast<GdkPixbuf*>(info.image.getPixbuf()), Util::toGFilename(tmpfn).c_str(),
                                  "png", nullptr, nullptr)) {

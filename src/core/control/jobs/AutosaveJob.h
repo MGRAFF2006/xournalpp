@@ -13,7 +13,6 @@
 
 #include <cstddef>  // for size_t
 #include <string>   // for string
-#include <utility>  // for pair
 #include <vector>   // for vector
 
 #include "Job.h"  // for Job, JobType
@@ -36,9 +35,6 @@ public:
     /// Instead of afterRun(), if there is no time for it any more
     void discard();
 
-    /// The files written beside a note, such as pictures behind pages, each with its name after that of the note
-    static auto attachments(const fs::path& note) -> std::vector<std::pair<fs::path, std::string>>;
-
     JobType getType() override;
 
 private:
@@ -50,4 +46,8 @@ private:
     size_t takenBefore;  ///< See XournalView::getTakenCount()
     fs::path target;
     fs::path written;
+    std::vector<fs::path> attachments;  ///< As they were written
+
+    /// Where an attachment belongs in the end
+    auto published(const fs::path& attachment) const -> fs::path;
 };
