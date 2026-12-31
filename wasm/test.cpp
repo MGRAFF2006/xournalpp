@@ -252,6 +252,44 @@ int main(int argc, char** argv) {
     }
     CHECK(core_add_stroke(0, square.data(), 80, 0, 1.41, CORE_PEN, 1) == 0 && core_recognized());
 
+    // Pages
+    CHECK(core_open((files + "/packaged_xopp/pages.xopp").c_str()) > 2);
+    {
+        const int count = core_page_count(), version = core_pages_version();
+        const auto ids = [] {
+            std::vector<int> res;
+            for (int i = 0; i < core_page_count(); ++i) {
+                res.push_back(core_page_id(i));
+            }
+            return res;
+        };
+        const auto start = ids();
+        const auto first = picture(0), second = picture(1);
+        CHECK(core_page_move(0, 1) == 0 && core_page_id(1) == start[0] && core_page_id(0) == start[1]);
+        CHECK(picture(1) == first && picture(0) == second && core_pages_version() > version);
+        line(20, 20, 60, 60);  // on what was the second page
+        CHECK(core_page_duplicate(0) == 0 && core_page_count() == count + 1 && picture(0) == picture(1));
+        CHECK(core_page_add(count + 1) == 0 && core_page_elements(count + 1) == 0);
+        CHECK(core_page_width(count + 1) == core_page_width(count));
+        CHECK(core_page_delete(0) == 0 && core_page_count() == count + 1);
+        CHECK(core_save((temp / "pages.xopp").c_str()) == 0);
+        const auto last = ids();
+        for (int i = 0; i < 5; ++i) {
+            core_undo();
+        }
+        CHECK(!core_can_undo() && core_page_count() == count && picture(0) == first && picture(1) == second);
+        for (int i = 0; i < 5; ++i) {
+            core_redo();
+        }
+        CHECK(core_page_count() == count + 1 && core_page_id(1) == last[1]);
+        const auto changed = picture(0);
+        CHECK(core_open((temp / "pages.xopp").c_str()) == count + 1 && picture(0) == changed);
+        while (core_page_count() > 1) {
+            CHECK(core_page_delete(0) == 0);
+        }
+        CHECK(core_page_delete(0) == 1 && core_page_move(0, 1) == 1 && core_page_add(5) == 1);
+    }
+
     // A PDF to write on, saved as one file that opens again on its own
     const int pages = core_open(pdf.c_str());
     CHECK(pages > 0);

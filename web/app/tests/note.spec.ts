@@ -92,6 +92,19 @@ test('makes a PDF of the pages with everything on them', async ({ page }) => {
   await page.getByRole('button', { name: 'Close' }).click(); await page.locator('[data-part=files]').setInputFiles({ name: 'made.pdf', mimeType: 'application/pdf', buffer: bytes }); await whole(page); await expect(page.locator('[data-part=count]')).toHaveText('of 4');
   expect(Math.abs(await ink(page, 60, 700, 300, 100) / written - 1)).toBeLessThan(.15); expect(Math.abs(await ink(page, 60, 60, 460, 300) / text - 1)).toBeLessThan(.15);
 });
+test('adds, moves, duplicates and deletes pages', async ({ page }) => {
+  await open(page, 'Lecture'); const count = page.locator('[data-part=count]'), first = await ink(page, 60, 480, 460, 200), second = await ink(page, 60, 480, 460, 200, 1); expect(Math.abs(first - second)).toBeGreaterThan(500); // Letters are smoothed a little differently, depending on the size a page was drawn in before
+  const same = (now: number, page: number) => expect(Math.abs(now - page)).toBeLessThan(250);
+  await page.getByRole('button', { name: 'Pages', exact: true }).click(); await drawn(page);
+  const list = page.locator('.pages [role=button]'); await expect(list).toHaveCount(4); await expect.poll(() => list.nth(1).locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.width)).toBeGreaterThan(90);
+  // The first page below the second, with the mouse
+  const from = (await list.nth(0).boundingBox())!, to = (await list.nth(1).boundingBox())!; await page.mouse.move(from.x + 40, from.y + 40); await page.mouse.down(); await page.mouse.move(to.x + 40, to.y + to.height - 8, { steps: 8 }); await page.mouse.up();
+  await expect.poll(async () => Math.abs(await ink(page, 60, 480, 460, 200, 1) - first)).toBeLessThan(250); await drawn(page); same(await ink(page, 60, 480, 460, 200, 0), second); await expect(page.locator('[data-part=page]')).toHaveValue('2');
+  await page.getByRole('button', { name: 'Add a page' }).click(); await expect(count).toHaveText('of 5'); await expect(page.locator('[data-part=page]')).toHaveValue('3'); await drawn(page); expect(await ink(page, 60, 480, 460, 200, 2)).toBe(0);
+  await page.getByRole('button', { name: 'Copy', exact: true }).click(); await expect(count).toHaveText('of 6'); for (let i = 0; i < 3; i++) { await page.getByRole('button', { name: 'Undo' }).click(); await page.waitForTimeout(200); } await expect(count).toHaveText('of 4'); await list.nth(0).click(); await expect(page.locator('[data-part=page]')).toHaveValue('1'); await drawn(page); same(await ink(page, 60, 480, 460, 200, 0), first);
+  await list.nth(0).click(); await page.getByRole('button', { name: 'Delete', exact: true }).click(); await expect(count).toHaveText('of 3'); await drawn(page); same(await ink(page, 60, 480, 460, 200, 0), second); await kept(page);
+  await page.reload(); await whole(page); await expect(count).toHaveText('of 3'); same(await ink(page, 60, 480, 460, 200, 0), second);
+});
 test('asks for a PDF that was moved', async ({ page }) => {
   await page.goto('./'); const note = '<?xml version="1.0"?><xournal creator="test" fileversion="4"><page width="595.3" height="841.9"><background type="pdf" domain="absolute" filename="/home/someone/Lecture.pdf" pageno="1"/><layer/></page></xournal>';
   await page.locator('[data-part=files]').setInputFiles({ name: 'moved.xopp', mimeType: 'application/octet-stream', buffer: Buffer.from(note) }); await drawn(page); await expect(page.locator('[data-part=missing]')).toContainText('Lecture.pdf');

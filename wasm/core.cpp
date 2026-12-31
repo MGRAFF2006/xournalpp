@@ -72,8 +72,12 @@ public:
     void add(const Range& r) { area = area ? area->unite(r) : r; }
 
     int index;
+    const int id = ++lastId;
     PageRef page;
     std::optional<Range> area;
+
+private:
+    static inline int lastId = 0;
 };
 
 /// The page view of the eraser
@@ -94,15 +98,27 @@ private:
 struct Session {
     explicit Session(std::unique_ptr<Document> d): doc(std::move(d)), control(doc.get()), undo(&control) {
         resetPdf();
+        followPages();
+    }
+    /// To be called whenever pages were added, removed or moved
+    void followPages() {
+        auto before = std::move(changes);
+        changes.clear();
         for (size_t i = 0; i < doc->getPageCount(); ++i) {
-            changes.push_back(std::make_unique<Changes>(static_cast<int>(i), doc->getPage(i)));
+            const auto page = doc->getPage(i);
+            auto it = std::find_if(before.begin(), before.end(), [&](const auto& c) { return c && c->page == page; });
+            changes.push_back(it != before.end() ? std::move(*it) :
+                                                   std::make_unique<Changes>(static_cast<int>(i), page));
+            changes.back()->index = static_cast<int>(i);
         }
+        ++pagesVersion;
     }
     void resetPdf() { pdf = std::make_unique<PdfCache>(doc->getPdfDocument(), &settings); }
 
     std::unique_ptr<Document> doc;
     Control control;
     std::vector<std::unique_ptr<Changes>> changes;  ///< by page
+    int pagesVersion = 0;
     UndoRedoHandler undo;
     Settings settings;
     std::unique_ptr<PdfCache> pdf;
@@ -134,6 +150,46 @@ bool recognized = false;
 DocumentHandler& documentHandler() {
     static DocumentHandler handler;
     return handler;
+}
+
+/// Another order of pages, with some more or less
+class PagesUndoAction final: public UndoAction {
+public:
+    PagesUndoAction(std::vector<PageRef> before, std::vector<PageRef> after):
+            UndoAction("PagesUndoAction"), before(std::move(before)), after(std::move(after)) {}
+    bool undo(Control*) override { return apply(before); }
+    bool redo(Control*) override { return apply(after); }
+    std::string getText() override { return "Pages"; }
+    std::vector<PageRef> getPages() override { return {}; }
+
+private:
+    static bool apply(const std::vector<PageRef>& pages) {
+        auto& doc = *session->doc;
+        doc.lock();
+        while (doc.getPageCount() > 0) {
+            doc.deletePage(doc.getPageCount() - 1);
+        }
+        doc.addPages(pages.begin(), pages.end());
+        doc.unlock();
+        session->followPages();
+        return true;
+    }
+    std::vector<PageRef> before;
+    std::vector<PageRef> after;
+};
+
+/// Lets `change` rearrange the pages, so that it can be undone
+template <typename Change>
+void changePages(Change&& change) {
+    std::vector<PageRef> before;
+    for (size_t i = 0; i < session->doc->getPageCount(); ++i) {
+        before.push_back(session->doc->getPage(i));
+    }
+    auto after = before;
+    change(after);
+    auto action = std::make_unique<PagesUndoAction>(std::move(before), std::move(after));
+    action->redo(nullptr);
+    session->undo.addUndoAction(std::move(action));
 }
 
 PageRef pageAt(int page) {
@@ -305,6 +361,10 @@ int core_open(const char* path) {
             missingPdf = loader.isAttachedPdfMissing() ? file.filename().string() + ".bg.pdf" :
                                                          loader.getMissingPdfFilename().string();
         }
+        if (doc->getPdfPageCount() > 0 && !doc->isAttachPdf()) {
+            // A browser has no other files, so the note keeps its PDF
+            doc->readPdf(doc->getPdfFilepath(), false, true);
+        }
         session = std::make_unique<Session>(std::move(doc));
         return static_cast<int>(session->doc->getPageCount());
     } catch (const std::exception& e) {
@@ -325,6 +385,60 @@ int core_set_pdf(const char* path) {
     session->resetPdf();
     for (auto& c: session->changes) {
         c->pageChanged();
+    }
+    return 0;
+}
+
+int core_page_count() { return session ? static_cast<int>(session->doc->getPageCount()) : 0; }
+
+int core_page_id(int page) { return pageAt(page) ? session->changes[static_cast<size_t>(page)]->id : 0; }
+
+int core_pages_version() { return session ? session->pagesVersion : 0; }
+
+int core_page_add(int at) {
+    if (!session || at < 0 || at > core_page_count() || !ready()) {
+        return 1;
+    }
+    core_select_none();
+    const auto model = pageAt(std::max(0, at - 1));
+    auto page = std::make_shared<XojPage>(model->getWidth(), model->getHeight());
+    const auto type = model->getBackgroundType();
+    page->setBackgroundType(type.isSpecial() ? PageType(PageTypeFormat::Plain) : type);
+    page->setBackgroundColor(type.isSpecial() ? Colors::white : model->getBackgroundColor());
+    changePages([&](auto& pages) { pages.insert(pages.begin() + at, page); });
+    return 0;
+}
+
+int core_page_duplicate(int page) {
+    const auto p = pageAt(page);
+    if (!p || !ready()) {
+        return 1;
+    }
+    core_select_none();
+    changePages([&](auto& pages) { pages.insert(pages.begin() + page + 1, std::make_shared<XojPage>(*p)); });
+    return 0;
+}
+
+int core_page_delete(int page) {
+    if (!pageAt(page) || core_page_count() < 2 || !ready()) {
+        return 1;
+    }
+    core_select_none();
+    changePages([&](auto& pages) { pages.erase(pages.begin() + page); });
+    return 0;
+}
+
+int core_page_move(int page, int to) {
+    const auto p = pageAt(page);
+    if (!p || !pageAt(to) || !ready()) {
+        return 1;
+    }
+    if (page != to) {
+        core_select_none();
+        changePages([&](auto& pages) {
+            pages.erase(pages.begin() + page);
+            pages.insert(pages.begin() + to, p);
+        });
     }
     return 0;
 }
@@ -828,22 +942,14 @@ int core_save(const char* path) {
     // Saved in the middle of typing, as it is now
     const TextInPlace text;
     error.clear();
-    // The PDF behind the pages is written next to the document's own path, and only if it is not there yet
+    // The PDF behind the pages goes next to it
     const fs::path before = session->doc->getFilepath();
     session->doc->setFilepath(path);
-    if (session->doc->getPdfPageCount() > 0 && !session->doc->isAttachPdf()) {
-        session->doc->setPdfAttributes(session->doc->getPdfFilepath(), true);
-    }
     SaveHandler save;
     save.prepareSave(session->doc.get(), path);
     save.saveTo(path);
     session->doc->setFilepath(before);
     error = save.getErrorMessage();
-    for (const auto& file: save.getAttachments()) {
-        if (error.empty() && file.string().ends_with(".bg.pdf")) {
-            session->doc->setAttachedCopy(file);  // so that the next time finds it there
-        }
-    }
     return error.empty() ? 0 : 1;
 }
 
@@ -864,13 +970,7 @@ int core_export_pdf(const char* path) {
 
 int core_save_copy(const char* path) {
     const fs::path target(path);
-    // The files of the copy are packed and removed
-    const auto copy = session ? session->doc->getAttachedCopy() : std::nullopt;
-    const bool saved = core_save(path) == 0;
-    if (session) {
-        session->doc->setAttachedCopy(copy.value_or(fs::path()));
-    }
-    if (!saved) {
+    if (core_save(path)) {
         return 1;
     }
     const std::string prefix = target.filename().string() + ".";

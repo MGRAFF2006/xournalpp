@@ -20,6 +20,18 @@ const char* core_missing_pdf(void);
 /// Uses this PDF for the pages that have one. Returns 0 on success.
 int core_set_pdf(const char* path);
 const char* core_error(void);
+int core_page_count(void);
+/// Stays with a page when it moves
+int core_page_id(int page);
+/// Grows whenever pages were added, removed or moved, also by undo and redo
+int core_pages_version(void);
+/// An empty page in front of the page `at` (or at the end), which looks like the one before it
+int core_page_add(int at);
+int core_page_duplicate(int page);
+/// The last page cannot be deleted. These four return 0 on success.
+int core_page_delete(int page);
+/// Moves a page so that it becomes the page `to`
+int core_page_move(int page, int to);
 double core_page_width(int page);
 double core_page_height(int page);
 int core_page_elements(int page);

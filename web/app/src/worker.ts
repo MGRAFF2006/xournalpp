@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import type { Area, FromWorker, Operations, Selection, Status, TextState, ToWorker, View } from './protocol.ts';
+import type { Area, FromWorker, Operations, Page, Selection, Status, TextState, ToWorker, View } from './protocol.ts';
 
 /** The C++ core, see wasm/core.h. */
 interface Core {
@@ -19,7 +19,7 @@ const HOME = '/note';
 let core: Core, shared: WebAssembly.Memory;
 /** The memory of the core. It may have grown since the last look, also by one of its threads. */
 const bytes = () => new Uint8Array(shared.buffer), doubles = () => new Float64Array(shared.buffer);
-let sizes: { width: number; height: number }[] = [];
+let sizes: Page[] = [], version = 0;
 let wanted: View['show'] = [];
 /** Pages that are drawn, or on their way: rows still missing, by page. */
 const drawn = new Map<number, { scale: number; missing: { from: number; to: number }[] }>();
@@ -42,9 +42,11 @@ function drawPart(page: number, scale: number, x: number, y: number, width: numb
 }
 /** Draws again what an operation changed, on every page that is shown. */
 function sendChanges() {
+  if (version !== core._core_pages_version!()) followPages();
+  const touched = new Set<number>();
   memory(40, at => {
     while (core._core_take_change!(at, at + 8)) {
-      const page = new Int32Array(shared.buffer, at, 1)[0]!, [x, y, w, h] = doubles().subarray(at / 8 + 1, at / 8 + 5) as unknown as [number, number, number, number], shown = drawn.get(page), size = sizes[page];
+      const page = new Int32Array(shared.buffer, at, 1)[0]!, [x, y, w, h] = doubles().subarray(at / 8 + 1, at / 8 + 5) as unknown as [number, number, number, number], shown = drawn.get(page), size = sizes[page]; touched.add(page);
       if (!shown || !size) continue;
       const { scale } = shown, left = Math.max(0, Math.floor(x * scale) - 2), top = Math.max(0, Math.floor(y * scale) - 2);
       const right = Math.min(pixels(size.width * scale), Math.ceil((x + w) * scale) + 2), bottom = Math.min(pixels(size.height * scale), Math.ceil((y + h) * scale) + 2);
@@ -54,6 +56,15 @@ function sendChanges() {
       else drawPart(page, scale, left, top, right - left, bottom - top, false);
     }
   });
+  if (touched.size) send({ touched: [...touched] });
+}
+
+const readPages = () => { version = core._core_pages_version!(); return Array.from({ length: core._core_page_count!() }, (_, i): Page => ({ id: core._core_page_id!(i), width: core._core_page_width!(i), height: core._core_page_height!(i) })); };
+/** Pages were added, removed or moved. What is drawn stays with its page. */
+function followPages() {
+  const before = new Map([...drawn].map(([page, shown]) => [sizes[page]!.id, shown])); sizes = readPages(); drawn.clear(); wanted = [];
+  sizes.forEach(({ id }, page) => { const shown = before.get(id); if (shown) drawn.set(page, shown); });
+  send({ pages: sizes });
 }
 
 /** Missing rows of one page: first what can be seen, then the rest. */
@@ -120,7 +131,7 @@ const operations: Operations = {
     clear(HOME); for (const { name, bytes } of files) core.FS.writeFile(`${HOME}/${safe(name)}`, new Uint8Array(bytes));
     const pages = core.ccall('core_open', 'number', ['string'], [`${HOME}/${safe(main)}`]);
     if (pages < 1) throw new Error(message() || 'This file has no pages.');
-    sizes = Array.from({ length: pages }, (_, i) => ({ width: core._core_page_width!(i), height: core._core_page_height!(i) }));
+    sizes = readPages();
     return { pages: sizes, missing: core.UTF8ToString(core._core_missing_pdf!()).split(/[/\\]/).at(-1)!, threads };
   },
   pdf(name, bytes) { const path = `${HOME}/${safe(name)}`; core.FS.writeFile(path, new Uint8Array(bytes)); if (core.ccall('core_set_pdf', 'number', ['string'], [path])) throw new Error(message()); changed = true; },
@@ -154,6 +165,15 @@ const operations: Operations = {
   textStyle({ color, size, follow, around }, cursor) { core._core_text_style!(color, size, (follow ? 1 : 0) | (around ? 2 : 0)); changed = true; return textState(cursor); },
   textFind(x, y) { return placeAt(core._core_text_find!(x, y)); },
   textEnd() { core._core_text_end!(); },
+  pageAdd(at) { core._core_page_add!(at); changed = true; },
+  pageDuplicate(page) { core._core_page_duplicate!(page); changed = true; },
+  pageDelete(page) { if (core._core_page_delete!(page)) throw new Error('A note needs at least one page.'); changed = true; },
+  pageMove(page, to) { core._core_page_move!(page, to); changed = true; },
+  thumbnail(page, scale) {
+    const size = sizes[page]; if (!size) return undefined;
+    const width = pixels(size.width * scale), height = pixels(size.height * scale);
+    return memory(width * height * 4, at => core._core_render!(page, scale, 0, 0, width, height, at) ? undefined : { width, height, pixels: copyOut(at, width * height * 4) });
+  },
   undo() { core._core_undo!(); changed = true; },
   redo() { core._core_redo!(); changed = true; },
   draft(all) {

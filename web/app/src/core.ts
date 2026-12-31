@@ -1,7 +1,7 @@
-import type { FromWorker, Operations, Request, Status, View } from './protocol.ts';
+import type { FromWorker, Operations, Page, Request, Status, View } from './protocol.ts';
 
 type Part = Extract<FromWorker, { pixels: ArrayBuffer }>;
-interface Listeners { part(part: Part): void; status(status: Status): void; fatal(message: string): void }
+interface Listeners { part(part: Part): void; pages(pages: Page[]): void; touched(pages: number[]): void; status(status: Status): void; fatal(message: string): void }
 
 /** Why the core cannot run in this browser, or undefined if it should. */
 export function obstacle(): string | undefined {
@@ -37,6 +37,8 @@ export class CoreClient {
       if ('fatal' in data) stop(data.fatal);
       else if ('ready' in data) started(data.threads);
       else if ('pixels' in data) listeners.part(data);
+      else if ('pages' in data) listeners.pages(data.pages);
+      else if ('touched' in data) listeners.touched(data.touched);
       else {
         const waiting = this.open.get(data.id); this.open.delete(data.id);
         if (data.status) listeners.status(data.status);

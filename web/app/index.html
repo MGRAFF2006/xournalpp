@@ -18,6 +18,7 @@
 <body>
 <svg hidden>
   <symbol id="close" viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/></symbol>
+  <symbol id="pages" viewBox="0 0 24 24"><rect x="4" y="3.5" width="6.5" height="7.5" rx="1"/><rect x="4" y="13.5" width="6.5" height="7" rx="1"/><path d="M14 5h6M14 8.5h6M14 15h6M14 18.5h6"/></symbol>
   <symbol id="undo" viewBox="0 0 24 24"><path d="M8 5L4 9l4 4M4 9h10a5 5 0 0 1 0 10h-4"/></symbol>
   <symbol id="redo" viewBox="0 0 24 24"><path d="M16 5l4 4-4 4M20 9H10a5 5 0 0 0 0 10h4"/></symbol>
   <symbol id="pen" viewBox="0 0 24 24"><path d="M4 20l1.2-4.6L16 4.6a1.6 1.6 0 0 1 2.3 0l1.1 1.1a1.6 1.6 0 0 1 0 2.3L8.6 18.8zM14 7l3 3"/></symbol>
@@ -46,6 +47,7 @@
 <section id="note" aria-label="Note">
   <header>
     <button class="icon" data-part="close" aria-label="Close" title="Close"><svg><use href="#close"/></svg></button>
+    <button class="icon" data-part="pages-button" aria-pressed="false" aria-label="Pages" title="Pages"><svg><use href="#pages"/></svg></button>
     <div class="name"><b data-part="name"></b><small data-part="state" role="status"></small></div>
     <button class="icon" data-part="undo" aria-label="Undo" title="Undo (Ctrl+Z)"><svg><use href="#undo"/></svg></button>
     <button class="icon" data-part="redo" aria-label="Redo" title="Redo (Ctrl+Y)"><svg><use href="#redo"/></svg></button>
@@ -70,7 +72,13 @@
     <label class="finger"><input type="checkbox" data-part="finger">Finger draws</label>
   </div>
   <p class="notice" data-part="missing" hidden>The pages of this note come from <b data-part="missing-name"></b>. <button class="small" data-part="choose-pdf">Choose this PDF</button></p>
-  <div class="scroll" data-part="scroll" tabindex="-1"><div class="strip" data-part="strip"></div></div>
+  <div class="work">
+    <aside data-part="side" aria-label="Pages" hidden>
+      <div class="pages" data-part="pages"></div>
+      <div class="page-tools"><button data-part="page-add" title="Add a page after this one" aria-label="Add a page">+</button><button data-part="page-duplicate" title="Duplicate this page">Copy</button><button data-part="page-delete" title="Delete this page">Delete</button></div>
+    </aside>
+    <div class="scroll" data-part="scroll" tabindex="-1"><div class="strip" data-part="strip"></div></div>
+  </div>
   <nav aria-label="Pages and zoom">
     <button class="icon" data-part="previous" aria-label="Previous page">‹</button><label><span class="hidden">Page</span><input data-part="page" inputmode="numeric" autocomplete="off"> <span data-part="count"></span></label><button class="icon" data-part="next" aria-label="Next page">›</button>
     <i></i><button class="icon" data-part="smaller" aria-label="Smaller">−</button><button data-part="fit" title="Fit the width"><span data-part="zoom"></span></button><button class="icon" data-part="larger" aria-label="Larger">+</button>

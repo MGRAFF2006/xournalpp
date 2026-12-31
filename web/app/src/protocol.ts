@@ -1,7 +1,9 @@
 /** What the interface and the worker with the C++ core say to each other. Lengths are page units unless they say pixels. */
 export interface Area { x: number; y: number; width: number; height: number }
 export interface PageSize { width: number; height: number }
-export interface Opened { pages: PageSize[]; /** Name of the PDF that has to be chosen. */ missing: string; threads: number }
+/** `id` stays with a page when it moves. */
+export interface Page extends PageSize { id: number }
+export interface Opened { pages: Page[]; /** Name of the PDF that has to be chosen. */ missing: string; threads: number }
 export interface Selection { count: number; area: Area; onlyInk: boolean }
 export interface Picture { width: number; height: number; pixels: ArrayBuffer }
 /** The text being typed. `cursor` counts as strings do here. `above` and `below` are the places one line further, if there is one. `follow` keeps it to the lines of the page. */
@@ -34,6 +36,13 @@ export interface Operations {
   textStyle(looks: Pick<TextState, 'color' | 'size' | 'follow' | 'around'>, cursor: number): TextState | undefined;
   textFind(x: number, y: number): number;
   textEnd(): void;
+  /** An empty page in front of page `at`. */
+  pageAdd(at: number): void;
+  pageDuplicate(page: number): void;
+  pageDelete(page: number): void;
+  pageMove(page: number, to: number): void;
+  /** A small picture. */
+  thumbnail(page: number, scale: number): Picture | undefined;
   undo(): void;
   redo(): void;
   /** The document as it is kept on this device. The PDF does not change, so it comes only the first time or with `all`. */
@@ -53,5 +62,9 @@ export type FromWorker =
   | { id: number; value?: unknown; error?: string; status?: Status }
   /** A finished part of a page, for a canvas of this scale. `last` completes the page. */
   | { page: number; scale: number; x: number; y: number; width: number; height: number; pixels: ArrayBuffer; last: boolean }
+  /** The pages were rearranged. Everything after it counts them in this order. */
+  | { pages: Page[] }
+  /** These look different now. */
+  | { touched: number[] }
   /** The core cannot go on. */
   | { fatal: string };

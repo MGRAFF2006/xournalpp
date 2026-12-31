@@ -5,9 +5,10 @@ import { drawStroke, InkSurface } from './ink.ts';
 import type { ContactHandler } from './ink.ts';
 import { pointWidth } from './model.ts';
 import type { Stroke, Tool } from './model.ts';
-import type { Selection, Status } from './protocol.ts';
+import type { Page, Selection, Status } from './protocol.ts';
 import { SelectionBox } from './select.ts';
 import type { Rect, Spot } from './select.ts';
+import { PageList } from './pages.ts';
 import { PageStrip, pixelScale } from './strip.ts';
 import { Typing } from './text.ts';
 
@@ -39,6 +40,8 @@ const strip = new PageStrip(scroll, part('strip'), view => client?.show(view));
 function core(): CoreClient {
   return client ??= new CoreClient({
     part: drawn => strip.put(drawn),
+    pages: rearranged,
+    touched: touched => pages.touch(touched),
     status: now => { status = now; if (now.changed && open) { open.uncopied = true; storeSoon(); } controls(); },
     fatal: message => { part('stopped').hidden = false; part('stopped-why').textContent = message; void refreshDrafts(); },
   });
@@ -135,6 +138,25 @@ async function choose(selection: Selection | undefined) {
 }
 
 // Pages and zoom
+
+const pages = new PageList(part('pages'), {
+  picture: (page, scale) => ask(core => core.run('thumbnail', page, scale)),
+  go: page => go(page), move: (page, to) => void changePages('pageMove', page, to),
+});
+/** Where to look once the pages are rearranged: at a page, or where the present one went. */
+let lookAt: number | undefined;
+async function changePages(op: 'pageMove' | 'pageAdd' | 'pageDuplicate' | 'pageDelete', page: number, to = 0) {
+  if (!open || gesture) return;
+  await typing.end(); void choose(undefined); lookAt = op === 'pageMove' ? to : op === 'pageDuplicate' ? page + 1 : page;
+  await ask(core => op === 'pageMove' ? core.run(op, page, to) : core.run(op, page)); lookAt = undefined;
+}
+function rearranged(now: Page[]) {
+  if (!open) return;
+  const { page } = open, id = strip.id(page), leaf = strip.element(page), top = leaf?.getBoundingClientRect().top ?? 0; document.body.append(stage); strip.set(now); pages.set(now);
+  const next = lookAt ?? strip.indexOf(id); open.page = Math.max(0, Math.min(now.length - 1, next < 0 ? page : next)); if (open.zoom === undefined) strip.setZoom(zoom());
+  mount(); if (lookAt === undefined && next >= 0) scroll.scrollTop += leaf!.getBoundingClientRect().top - top; else go(open.page);
+  strip.refresh(); controls();
+}
 
 const zoom = () => open?.zoom ?? fitted();
 const fitted = () => strip.count ? Math.max(.1, Math.min(2.5, (scroll.clientWidth - 24) / strip.widest())) : 1;
@@ -261,7 +283,7 @@ async function load(id: string, name: string, files: { name: string; bytes: Arra
   if (!opened) { document.body.dataset.view = 'start'; return; }
   open = { id, name, page: 0, zoom: undefined, uncopied: resumed }; chosen = undefined; frame.hide();
   document.body.dataset.view = 'note'; document.title = name; part('name').textContent = name; part('missing').hidden = !opened.missing; part('missing-name').textContent = opened.missing;
-  strip.setZoom(1); strip.set(opened.pages); strip.setZoom(zoom()); scroll.scrollTop = 0; mount(); setTool(tool === 'hand' ? 'pen' : tool); history(id);
+  strip.setZoom(1); strip.set(opened.pages); pages.set(opened.pages); strip.setZoom(zoom()); scroll.scrollTop = 0; mount(); setTool(tool === 'hand' ? 'pen' : tool); history(id);
 }
 /** Which note this window shows again after a reload */
 function history(id: string | undefined) { try { if (id) sessionStorage.setItem('xournalpp:open', id); else sessionStorage.removeItem('xournalpp:open'); } catch { /* The list of notes still has it. */ } }
@@ -270,7 +292,7 @@ async function leave(): Promise<boolean> {
   if (!open) return true;
   ink.cancel(); frame.cancel(); await typing.end(); await store();
   if (status.changed && !window.confirm(`Your latest changes could not be kept on this device. ${storeProblem} Close and lose them?`)) return false;
-  history(undefined); document.body.append(stage); strip.clear(); open = undefined; chosen = undefined; status = { undo: false, redo: false, changed: false }; document.title = 'Xournal++'; document.body.dataset.view = 'start'; say(); await refreshDrafts(); return true;
+  history(undefined); document.body.append(stage); strip.clear(); pages.set([]); open = undefined; chosen = undefined; status = { undo: false, redo: false, changed: false }; document.title = 'Xournal++'; document.body.dataset.view = 'start'; say(); await refreshDrafts(); return true;
 }
 function storeSoon() { clearTimeout(storeTimer); storeTimer = setTimeout(() => void store(), 1200); }
 /** Keeps the note on this device. Saving takes the core a moment, so not in the middle of a stroke. */
@@ -335,6 +357,7 @@ function controls() {
   part('chosen').textContent = chosen ? `${chosen.count} ${chosen.count === 1 ? 'thing' : 'things'}` : '';
   part<HTMLButtonElement>('undo').disabled = !status.undo && !text; part<HTMLButtonElement>('redo').disabled = !status.redo;
   if (!open) return;
+  pages.show(open.page); part<HTMLButtonElement>('page-delete').disabled = strip.count < 2;
   part<HTMLInputElement>('page').value = String(open.page + 1); part('count').textContent = `of ${strip.count}`; part('zoom').textContent = `${Math.round(zoom() * 100)}%`;
   part('state').textContent = storeProblem ? `Not kept on this device: ${storeProblem}` : !open.uncopied ? 'The opened file is never changed' : status.changed || storing ? 'Keeping your changes…' : 'Kept on this device. Save a copy to use it elsewhere';
   part('state').classList.toggle('failed', !!storeProblem);
@@ -352,6 +375,8 @@ const on = (name: string, action: () => void) => part(name).addEventListener('cl
 for (const button of document.querySelectorAll<HTMLElement>('[data-tool-button]')) button.addEventListener('click', () => setTool(button.dataset.toolButton as ToolName));
 on('undo', () => void step('undo')); on('redo', () => void step('redo')); on('save', () => void saveCopy()); on('pdf-copy', () => void savePdf()); on('close', () => void leave());
 on('remove', removeChosen); on('duplicate', () => void ask(core => core.run('duplicate', 12)).then(now => choose(now)));
+on('page-add', () => void changePages('pageAdd', (open?.page ?? 0) + 1)); on('page-duplicate', () => void changePages('pageDuplicate', open?.page ?? 0)); on('page-delete', () => void changePages('pageDelete', open?.page ?? 0));
+on('pages-button', () => { const hidden = !part('side').hidden; part('side').hidden = hidden; part('pages-button').setAttribute('aria-pressed', String(!hidden)); pages.show(-1); if (open) pages.show(open.page); pages.refresh(); });
 on('previous', () => go((open?.page ?? 0) - 1)); on('next', () => go((open?.page ?? 0) + 1)); on('smaller', () => zoomBy(1 / 1.25)); on('larger', () => zoomBy(1.25)); on('fit', fit);
 on('open', () => part<HTMLInputElement>('files').click()); on('restart', () => location.reload());
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-sample]')) button.addEventListener('click', async () => {

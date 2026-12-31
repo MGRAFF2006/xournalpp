@@ -1,7 +1,7 @@
-import type { FromWorker, PageSize, View } from './protocol.ts';
+import type { FromWorker, Page, PageSize, View } from './protocol.ts';
 
 type Part = Extract<FromWorker, { pixels: ArrayBuffer }>;
-interface Leaf { page: number; element: HTMLElement; size: PageSize; near: boolean; canvas?: HTMLCanvasElement; /** Pixels per page unit of the canvas. */ scale: number }
+interface Leaf { id: number; page: number; element: HTMLElement; size: PageSize; near: boolean; canvas?: HTMLCanvasElement; /** Pixels per page unit of the canvas. */ scale: number }
 
 /** Browsers on tablets refuse larger canvases. */
 const MOST_PIXELS = 12_000_000;
@@ -22,13 +22,20 @@ export class PageStrip {
     scroll.addEventListener('scroll', () => { this.waiting ??= requestAnimationFrame(() => { this.waiting = undefined; this.refresh(); }); });
   }
   clear(): void { this.watcher.disconnect(); for (const leaf of this.leaves) leaf.element.remove(); this.leaves = []; this.asked = ''; }
-  set(sizes: readonly PageSize[]): void {
-    this.clear();
-    this.leaves = sizes.map((size, page) => {
+  /** Shows these pages. Those that were there before stay as they are drawn, also in another order. */
+  set(pages: readonly Page[]): void {
+    const before = new Map(this.leaves.map(leaf => [leaf.id, leaf])); this.asked = '';
+    this.leaves = pages.map((size, page) => {
+      const old = before.get(size.id); if (old) { before.delete(size.id); old.page = page; old.element.dataset.key = String(page); old.canvas?.setAttribute('aria-label', `Page ${page + 1}`); return old; }
       const element = document.createElement('div'); element.className = 'leaf'; element.dataset.key = String(page); element.style.setProperty('--width', String(size.width)); element.style.setProperty('--height', String(size.height));
-      this.strip.append(element); this.watcher.observe(element); return { page, element, size, near: false, scale: 0 };
+      this.watcher.observe(element); return { id: size.id, page, element, size, near: false, scale: 0 };
     });
+    for (const { element } of before.values()) { this.watcher.unobserve(element); element.remove(); }
+    // Moves only what is not in its place, as moving an element makes it blink
+    this.leaves.forEach(({ element }, i) => { if (this.strip.children[i] !== element) this.strip.insertBefore(element, this.strip.children[i] ?? null); });
   }
+  id(page: number): number | undefined { return this.leaves[page]?.id; }
+  indexOf(id: number | undefined): number { return this.leaves.findIndex(leaf => leaf.id === id); }
   get count() { return this.leaves.length; }
   element(page: number): HTMLElement | undefined { return this.leaves[page]?.element; }
   size(page: number): PageSize | undefined { return this.leaves[page]?.size; }

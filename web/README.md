@@ -8,6 +8,7 @@ tools, undo, files and PDFs are Xournal++'s own C++ code, built as WebAssembly (
     src/ink.ts     pen, touch and live line    wasm/core.h   the C interface of the core
     src/strip.ts   pages below each other      src/core      Xournal++
     src/select.ts  frame around a selection
+    src/pages.ts   list of small pages, to move and delete them
     src/text.ts    typing, with an invisible text field
     src/drafts.ts  unsaved work (IndexedDB)
 
