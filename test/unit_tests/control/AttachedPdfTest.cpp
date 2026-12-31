@@ -218,6 +218,47 @@ TEST_F(AttachedPdfTest, AKeptVersionNeverTakesTheFilesOfAnother) {
     EXPECT_EQ(load(folder / "note (other version 2).xopp"), Pages(3, 2));
 }
 
+TEST_F(AttachedPdfTest, KeptVersionsAreSafeWhereCaseDoesNotMatter) {
+    // As on most USB sticks
+    std::ofstream(folder / "case") << "x";
+    if (!fs::exists(folder / "CASE")) {
+        GTEST_SKIP() << "case matters in " << folder;
+    }
+    const auto note = folder / "note.xopp";
+    ASSERT_EQ(save(*annotate(makePdf("two.pdf", 2)), folder / "Note.xopp"), "");
+    ASSERT_EQ(save(*annotate(makePdf("three.pdf", 3)), folder / "Note (other version).xopp"), "");
+    fs::rename(folder / "Note.xopp", note);  // but not its PDF
+    LoadHandler l1, l2;
+    const auto here = l1.loadDocument(note), there = l2.loadDocument(note);
+    there->addPage(std::make_shared<XojPage>(100, 100));
+    EXPECT_EQ(save(*there, note), "");
+    EXPECT_EQ(save(*here, note), "");
+    EXPECT_EQ(load(folder / "Note (other version).xopp"), Pages(3, 3));
+    EXPECT_EQ(load(folder / "note (other version 2).xopp"), Pages(3, 2));
+}
+
+TEST_F(AttachedPdfTest, RecoveryReplacesALinkAndNotTheNote) {
+    const auto note = folder / "note.xopp", recovery = folder / ".note.autosave.xopp";
+    auto doc = annotate(makePdf("two.pdf", 2));
+    ASSERT_EQ(save(*doc, note), "");
+    // A program that saves space found them to be the same
+    std::error_code failed;
+    fs::create_symlink(note, recovery, failed);
+    if (failed) {
+        GTEST_SKIP() << "no links in " << folder;
+    }
+    const auto before = content(note);
+    doc->addPage(std::make_shared<XojPage>(100, 100));
+    SaveHandler saver(SaveHandler::AUTOSAVE);
+    saver.prepareSave(doc.get(), recovery);
+    saver.saveTo(recovery);
+    EXPECT_EQ(saver.getErrorMessage(), "");
+    EXPECT_EQ(content(note), before);
+    EXPECT_FALSE(fs::is_symlink(recovery));
+    EXPECT_EQ(load(recovery), Pages(3, 2));
+    EXPECT_EQ(saver.getAttachments(), std::vector<fs::path>{fs::path(recovery) += ".bg.pdf"});
+}
+
 TEST_F(AttachedPdfTest, APictureThatDisappearsWhileSavingIsNoticed) {
     Document doc(&handler);
     auto page = std::make_shared<XojPage>(100, 100);

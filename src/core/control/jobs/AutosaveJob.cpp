@@ -42,8 +42,7 @@ void AutosaveJob::afterRun() {
         handler.commit();
         this->error = handler.getErrorMessage();
         if (this->error.empty()) {
-            // Without its PDF, the one before may have the last copy
-            control->setLastAutosaveFile(this->target, handler.getAttachments(), /*keepPrevious=*/isPdfMissing);
+            control->setLastAutosaveFile(this->target, handler.getAttachments());
             // The file may contain some of the changes since. Then it stands for no revision, so save again next time.
             undoRedo->documentAutosaved(now.steps == this->position.steps ? now.revision :
                                                                             UndoRedoHandler::UNKNOWN_REVISION);
@@ -80,7 +79,6 @@ void AutosaveJob::run() {
         return;
     }
     const auto filepath = fileFor(doc->getFilepath(), this->position.document);
-    this->isPdfMissing = doc->isAttachPdf() && !doc->getPdfDocument().getContent();
 
     handler.prepareSave(doc, filepath);
     doc->unlock_shared();

@@ -298,10 +298,11 @@ public:
     void unblock();
 
     /// attachments lie beside the file and are removed with it
-    void setLastAutosaveFile(fs::path newAutosaveFile, std::vector<fs::path> attachments = {},
-                             bool keepPrevious = false);
+    void setLastAutosaveFile(fs::path newAutosaveFile, std::vector<fs::path> attachments = {});
     void autosaveFinished();
     void deleteLastAutosaveFile();
+    /// A file that is incomplete when it is opened may have been saved here before. This can be the last copy.
+    void keepLastAutosaveFile();
 
     void addChangedDocumentListener(DocumentListener* dl);
     void removeChangedDocumentListener(DocumentListener* dl);

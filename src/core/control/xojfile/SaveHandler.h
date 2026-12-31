@@ -107,6 +107,9 @@ protected:
     };
     std::vector<ImageInfo> backgroundImages{};
     std::vector<fs::path> attachments;
+    /// Recovery files are only ours. If another program made a link of one, that is replaced and not what it leads to.
+    fs::path realFile(const fs::path& path) const;
+
     Purpose purpose;
     fs::path target;           ///< The real file
     std::string expected;      ///< Hash of the note's file as we know it, or empty

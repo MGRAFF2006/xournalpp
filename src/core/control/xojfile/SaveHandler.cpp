@@ -1,5 +1,6 @@
 #include "SaveHandler.h"
 
+#include <optional>  // for optional
 #include <algorithm>  // for any_of
 #include <cstring>  // for memcmp
 #include <array>      // for array
@@ -58,9 +59,13 @@ SaveHandler::SaveHandler(Purpose purpose): purpose(purpose) {
 
 SaveHandler::~SaveHandler() = default;
 
+fs::path SaveHandler::realFile(const fs::path& path) const {
+    return purpose == NOTE ? Util::resolveLinks(path) : path;
+}
+
 void SaveHandler::prepareSave(const Document* doc, const fs::path& path) {
     // What lies beside the note belongs beside the real file
-    this->target = Util::resolveLinks(path);
+    this->target = realFile(path);
     this->expected = purpose == NOTE ? doc->getKnownHash(target) : std::string();
     this->saved.clear();
     this->presentPdf.clear();
@@ -537,7 +542,7 @@ void SaveHandler::write(const fs::path& path, ProgressListener* listener) {
         return;  // Without its PDF, the note must not replace the one before
     }
     try {
-        const fs::path filepath = Util::resolveLinks(path);
+        const fs::path filepath = realFile(path);
         writeImages(filepath);
         // The note comes last, so that it is there at any time
         const fs::path note = files.add(filepath);
@@ -557,6 +562,20 @@ void SaveHandler::write(const fs::path& path, ProgressListener* listener) {
     }
 }
 
+/// What follows the name of `start` in the name of `file`. Whether case matters is up to the file system.
+static std::optional<std::string> restOfName(const fs::path& file, const fs::path& start) {
+    const auto name = file.filename().string();
+    const auto length = start.filename().string().size();
+    if (name.size() < length) {
+        return std::nullopt;
+    }
+    auto rest = name.substr(length);
+    std::error_code differs;
+    const bool isSame = name.starts_with(start.filename().string()) ||
+                        fs::equivalent(file, fs::path(start) += rest, differs);
+    return isSame ? std::optional(std::move(rest)) : std::nullopt;
+}
+
 /// The note as it is on disk now gets another name, with what belongs to it
 static fs::path keepVersion(const fs::path& note) {
     const auto folder = note.parent_path();
@@ -565,18 +584,17 @@ static fs::path keepVersion(const fs::path& note) {
     // Nothing that belongs to an earlier one may be there either
     const auto isTaken = [&](const fs::path& name) {
         return std::any_of(fs::directory_iterator(folder), fs::directory_iterator(), [&](const auto& file) {
-            return file.path().filename().string().starts_with(name.filename().string());
+            return restOfName(file.path(), name).has_value();
         });
     };
     for (int i = 1; kept.empty() || isTaken(kept); ++i) {
         kept = folder / (stem + " (other version" + (i > 1 ? " " + std::to_string(i) : "") + ")" + note.extension().string());
     }
     FileReplacement files;
-    const auto prefix = note.filename().string() + ".bg";
     for (const auto& file: fs::directory_iterator(folder)) {
-        const auto name = file.path().filename().string();
-        if (name.starts_with(prefix) && !name.ends_with("~") && file.is_regular_file()) {
-            fs::copy_file(file.path(), files.add(fs::path(kept) += name.substr(note.filename().string().size())));
+        const auto rest = restOfName(file.path(), note);
+        if (rest && rest->starts_with(".bg") && !rest->ends_with("~") && file.is_regular_file()) {
+            fs::copy_file(file.path(), files.add(fs::path(kept) += *rest));
         }
     }
     fs::copy_file(note, files.add(kept));
@@ -638,7 +656,7 @@ void SaveHandler::writeImages(const fs::path& filepath) {
         const auto image = (fs::path(filepath) += ".") += info.newPath.value();
         attachments.push_back(image);
         const auto hash = Util::contentHash(image);
-        if (showsSame(image, info.image.getPixbuf())) {
+        if (!hash.empty() && showsSame(image, info.image.getPixbuf())) {
             presentImages.emplace_back(image, hash);
             continue;
         }

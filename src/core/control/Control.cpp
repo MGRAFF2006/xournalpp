@@ -230,11 +230,7 @@ struct Control::MissingPdfData {
     fs::path missingFileName;
 };
 
-void Control::setLastAutosaveFile(fs::path newAutosaveFile, std::vector<fs::path> attachments, bool keepPrevious) {
-    if (keepPrevious && this->lastAutosaveFilename != newAutosaveFile) {
-        this->lastAutosaveFilename.clear();
-        this->lastAutosaveAttachments.clear();
-    }
+void Control::setLastAutosaveFile(fs::path newAutosaveFile, std::vector<fs::path> attachments) {
     try {
         if (!this->lastAutosaveFilename.empty() && !fs::equivalent(newAutosaveFile, this->lastAutosaveFilename) &&
             fs::exists(newAutosaveFile)) {
@@ -258,6 +254,11 @@ void Control::autosaveFinished() {
     if (auto* job = std::exchange(this->autosave, nullptr)) {
         job->unref();
     }
+}
+
+void Control::keepLastAutosaveFile() {
+    this->lastAutosaveFilename.clear();
+    this->lastAutosaveAttachments.clear();
 }
 
 void Control::deleteLastAutosaveFile() {
@@ -1686,12 +1687,16 @@ void Control::openXoppFile(fs::path filepath, int scrollToPage, std::function<vo
         LoadHandler loadHandler(&errorMessages);
         doc = loadHandler.loadDocument(filepath);
 
+        if (loadHandler.isAttachedPdfMissing() || !errorMessages.empty()) {
+            keepLastAutosaveFile();
+        }
         if (!loadHandler.getMissingPdfFilename().empty() || loadHandler.isAttachedPdfMissing()) {
             missingPdf = {loadHandler.isAttachedPdfMissing(), loadHandler.getMissingPdfFilename()};
         }
         fileVersion = loadHandler.getFileVersion();
     } catch (std::exception& e) {
         g_warning("LoadHandler failed to load document: %s", e.what());
+        keepLastAutosaveFile();
 
         std::string msg = FS(_F("Error opening file \"{1}\".\n\n"
                                 "<tt>{2}</tt>\n<b>{3}</b>") %

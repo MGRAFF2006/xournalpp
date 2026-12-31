@@ -361,21 +361,21 @@ class AutosaveOfAReopenedNote: public PageViewTest {
         for (const char8_t* name: {u8"", u8".bg.pdf"}) {
             fs::copy_file(fs::path(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp")) += name, fs::path(note) += name);
         }
-        const auto openAndAutosave = [&]() {
+        const auto open = [&]() {
             control->openFileWithoutSavingTheCurrentDocument(note, false, -1, [](bool) {});
             settle();
-            auto* job = new AutosaveJob(control);
-            job->execute();
-            settle();
-            job->unref();
-            return AutosaveJob::fileFor(note, control->getUndoRedoHandler()->getDocumentId());
         };
-        const auto complete = openAndAutosave();
+        open();
+        auto* job = new AutosaveJob(control);
+        job->execute();
+        settle();
+        job->unref();
+        const auto complete = AutosaveJob::fileFor(note, control->getUndoRedoHandler()->getDocumentId());
         ASSERT_TRUE(fs::exists(complete.string() + ".bg.pdf"));
         fs::remove(note.string() + ".bg.pdf");
-        const auto incomplete = openAndAutosave();
-        EXPECT_NE(complete, incomplete);
-        EXPECT_TRUE(fs::exists(incomplete));
+        open();
+        EXPECT_NE(complete, AutosaveJob::fileFor(note, control->getUndoRedoHandler()->getDocumentId()));
+        control->deleteLastAutosaveFile();  // As when quitting, without any change
         EXPECT_TRUE(fs::exists(complete));
         EXPECT_TRUE(fs::exists(complete.string() + ".bg.pdf")) << "this can be the last copy";
         fs::remove_all(folder);
