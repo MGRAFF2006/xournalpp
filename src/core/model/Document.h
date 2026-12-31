@@ -16,6 +16,7 @@
 #include <cstddef>        // for size_t
 #include <memory>         // for unique_ptr
 #include <shared_mutex>   // for shared_mutex
+#include <map>            // for map
 #include <string>         // for string
 #include <unordered_map>  // for unordered_map
 #include <vector>         // for vector
@@ -47,9 +48,12 @@ public:
     /// Whether the note or its PDF is in this file, which must not be overwritten by something else then
     bool isInUse(const fs::path& file) const;
     /// What the file of the note contained when it was opened or saved here last
-    void setKnownContent(fs::path file, std::string hash) { known = {std::move(file), std::move(hash)}; }
+    void setKnownContent(const fs::path& file, std::string hash) { known[file] = std::move(hash); }
     /// The hash from setKnownContent(), or nothing for other files
-    std::string getKnownHash(const fs::path& file) const { return known.first == file ? known.second : std::string(); }
+    std::string getKnownHash(const fs::path& file) const {
+        const auto it = known.find(file);
+        return it != known.end() ? it->second : std::string();
+    }
     bool readPdf(const fs::path& filename, bool initPages, bool attachToDocument,
                  std::unique_ptr<std::string> data = {});
     void resetPdf();
@@ -133,7 +137,7 @@ private:
     fs::path filepath;
     fs::path pdfFilepath;
     bool attachPdf = false;
-    std::pair<fs::path, std::string> known;
+    std::map<fs::path, std::string> known;  ///< Also of files it was saved to before
 
     Util::PathStorageMode pathStorageMode = Util::PathStorageMode::AS_RELATIVE_PATH;
 

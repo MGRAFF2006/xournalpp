@@ -29,14 +29,14 @@ static fs::path beside(const fs::path& file, const std::string& suffix) {
 static std::string newSuffix() { return "." + std::to_string(Util::getPid()) + ".new~"; }
 
 /// Without this, a power failure right after renaming could leave an empty file
-static void writeToDisk(const fs::path& file) {
+static void writeToDisk(const fs::path& file, bool isFolder = false) {
 #ifndef _WIN32
     const int fd = open(file.c_str(), O_RDONLY);
     const int error = fd < 0 || fsync(fd) != 0 ? errno : 0;
     const std::error_code reason(error, std::generic_category());
     // Some file systems cannot do it, and some folders may be written but not read
-    const bool failed = error != 0 && error != EINVAL && error != ENOTSUP && error != ENOSYS && error != EPERM &&
-                        error != EACCES;
+    const bool failed = error != 0 && error != EINVAL && error != ENOTSUP && error != ENOSYS &&
+                        !(isFolder && (error == EPERM || error == EACCES));
     if (fd >= 0) {
         close(fd);
     }
@@ -125,14 +125,16 @@ void FileReplacement::commit() {
         if (!e.old || e.old->empty()) {
             continue;
         }
-        if (e.keepOld && Util::contentHash(*e.old) != Util::contentHash(e.file)) {
+        const auto hash = e.keepOld ? Util::contentHash(*e.old) : std::string();
+        // If one cannot be read, they count as different
+        if (e.keepOld && (hash.empty() || hash != Util::contentHash(e.file))) {
             kept.push_back(*e.old);
         } else {
             fs::remove(*e.old, ignored);
         }
     }
     entries.clear();
-    writeToDisk(folder.empty() ? fs::path(".") : folder);  // the new names
+    writeToDisk(folder.empty() ? fs::path(".") : folder, /*isFolder=*/true);  // the new names
 }
 
 void FileReplacement::discard() noexcept {

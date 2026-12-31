@@ -230,7 +230,11 @@ struct Control::MissingPdfData {
     fs::path missingFileName;
 };
 
-void Control::setLastAutosaveFile(fs::path newAutosaveFile, std::vector<fs::path> attachments) {
+void Control::setLastAutosaveFile(fs::path newAutosaveFile, std::vector<fs::path> attachments, bool keepPrevious) {
+    if (keepPrevious && this->lastAutosaveFilename != newAutosaveFile) {
+        this->lastAutosaveFilename.clear();
+        this->lastAutosaveAttachments.clear();
+    }
     try {
         if (!this->lastAutosaveFilename.empty() && !fs::equivalent(newAutosaveFile, this->lastAutosaveFilename) &&
             fs::exists(newAutosaveFile)) {

@@ -197,7 +197,7 @@ TEST_F(PrintDialog, LeavesTheDocumentUsable) {}
 class AutosaveWithTakenElements: public PageViewTest {
     void check() override {
         const auto folder = Util::getTmpDirSubfolder("autosave-test");
-        const auto file = AutosaveJob::fileFor(folder / "note.xopp");
+        const auto file = AutosaveJob::fileFor(folder / "note.xopp", control->getUndoRedoHandler()->getDocumentId());
         fs::remove(file);
         control->getDocument()->setFilepath(folder / "note.xopp");
         auto* undo = control->getUndoRedoHandler();
@@ -231,7 +231,7 @@ TEST_F(AutosaveWithTakenElements, KeepsTheOldFile) {}
 class AutosaveMeetsChanges: public PageViewTest {
     void check() override {
         const auto folder = Util::getTmpDirSubfolder("autosave-test");
-        const auto file = AutosaveJob::fileFor(folder / "changing.xopp");
+        const auto file = AutosaveJob::fileFor(folder / "changing.xopp", control->getUndoRedoHandler()->getDocumentId());
         fs::remove(file);
         control->getDocument()->setFilepath(folder / "changing.xopp");
         auto* undo = control->getUndoRedoHandler();
@@ -285,7 +285,7 @@ class AutosaveWithAttachments: public PageViewTest {
         const auto folder = Util::getTmpDirSubfolder("autosave-attachments");
         fs::remove_all(folder);
         fs::create_directories(folder);
-        const auto file = AutosaveJob::fileFor(folder / "note.xopp");
+        const auto file = AutosaveJob::fileFor(folder / "note.xopp", control->getUndoRedoHandler()->getDocumentId());
         // Files of others that look alike, such as the one that Xournal++ 1.3.8 leaves when it is interrupted
         const std::vector<fs::path> others = {file.string() + ".swap", file.string() + ".recovered.xopp",
                                               file.string() + "~.other", file.string() + ".other"};
@@ -351,3 +351,34 @@ class AutosaveWithAttachments: public PageViewTest {
     }
 };
 TEST_F(AutosaveWithAttachments, KeepsThemTogetherAndOthersAlone) {}
+
+class AutosaveOfAReopenedNote: public PageViewTest {
+    void check() override {
+        const auto folder = Util::getTmpDirSubfolder("autosave-reopened");
+        fs::remove_all(folder);
+        fs::create_directories(folder);
+        const auto note = folder / "note.xopp";
+        for (const char8_t* name: {u8"", u8".bg.pdf"}) {
+            fs::copy_file(fs::path(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp")) += name, fs::path(note) += name);
+        }
+        const auto openAndAutosave = [&]() {
+            control->openFileWithoutSavingTheCurrentDocument(note, false, -1, [](bool) {});
+            settle();
+            auto* job = new AutosaveJob(control);
+            job->execute();
+            settle();
+            job->unref();
+            return AutosaveJob::fileFor(note, control->getUndoRedoHandler()->getDocumentId());
+        };
+        const auto complete = openAndAutosave();
+        ASSERT_TRUE(fs::exists(complete.string() + ".bg.pdf"));
+        fs::remove(note.string() + ".bg.pdf");
+        const auto incomplete = openAndAutosave();
+        EXPECT_NE(complete, incomplete);
+        EXPECT_TRUE(fs::exists(incomplete));
+        EXPECT_TRUE(fs::exists(complete));
+        EXPECT_TRUE(fs::exists(complete.string() + ".bg.pdf")) << "this can be the last copy";
+        fs::remove_all(folder);
+    }
+};
+TEST_F(AutosaveOfAReopenedNote, KeepsTheLastCopyOfItsPdf) {}

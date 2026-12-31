@@ -93,7 +93,7 @@ void Document::clearDocument(bool destroy) {
     freeTreeContentModel();
 
     this->filepath = fs::path{};
-    this->known = {};
+    this->known.clear();
     this->pdfFilepath = fs::path{};
 }
 
@@ -121,8 +121,9 @@ auto Document::isInUse(const fs::path& file) const -> bool {
         const auto& image = page->getBackgroundImage();
         return !image.isEmpty() && (same(image.getFilepath()) || same((fs::path(note) += ".") += image.getFilepath()));
     };
-    // known.first is also there for old files that are not to be saved over
-    return same(filepath) || same(known.first) || same(pdfFilepath) ||
+    // Also knows old files that are not to be saved over
+    const auto isKnown = [&](const auto& entry) { return same(entry.first); };
+    return same(filepath) || std::any_of(known.begin(), known.end(), isKnown) || same(pdfFilepath) ||
            (attachPdf && same(fs::path(note) += ".bg.pdf")) || std::any_of(pages.begin(), pages.end(), isPicture);
 }
 

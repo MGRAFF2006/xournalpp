@@ -42,7 +42,8 @@ void AutosaveJob::afterRun() {
         handler.commit();
         this->error = handler.getErrorMessage();
         if (this->error.empty()) {
-            control->setLastAutosaveFile(this->target, handler.getAttachments());
+            // Without its PDF, the one before may have the last copy
+            control->setLastAutosaveFile(this->target, handler.getAttachments(), /*keepPrevious=*/isPdfMissing);
             // The file may contain some of the changes since. Then it stands for no revision, so save again next time.
             undoRedo->documentAutosaved(now.steps == this->position.steps ? now.revision :
                                                                             UndoRedoHandler::UNKNOWN_REVISION);
@@ -53,7 +54,7 @@ void AutosaveJob::afterRun() {
     XojMsgBox::showErrorToUser(control->getGtkWindow(), msg);
 }
 
-auto AutosaveJob::fileFor(fs::path note) -> fs::path {
+auto AutosaveJob::fileFor(fs::path note, uint64_t document) -> fs::path {
     if (note.empty()) {
         note = Util::getAutosaveFilepath();
         Util::clearExtensions(note);
@@ -63,6 +64,7 @@ auto AutosaveJob::fileFor(fs::path note) -> fs::path {
         // The same note can be open in two windows
         note += "." + std::to_string(Util::getPid());
     }
+    note += "-" + std::to_string(document);  // or be opened again in one
     note += ".autosave.xopp";
     return note;
 }
@@ -77,7 +79,8 @@ void AutosaveJob::run() {
         callAfterRun();
         return;
     }
-    const auto filepath = fileFor(doc->getFilepath());
+    const auto filepath = fileFor(doc->getFilepath(), this->position.document);
+    this->isPdfMissing = doc->isAttachPdf() && !doc->getPdfDocument().getContent();
 
     handler.prepareSave(doc, filepath);
     doc->unlock_shared();

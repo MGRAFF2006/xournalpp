@@ -114,6 +114,19 @@ TEST_F(FileReplacementTest, KeepsTheOldFileIfAsked) {
     EXPECT_FALSE(fs::exists(folder / "a.old~2"));
 }
 
+TEST_F(FileReplacementTest, KeepsAFileThatCannotBeRead) {
+    const auto a = folder / "a", b = folder / "b";
+    put(a, "secret");
+    fs::permissions(a, fs::perms::owner_write);
+    FileReplacement files;
+    put(files.add(a, /*keepOld=*/true), "new");
+    put(files.add(b), "note");
+    files.commit();
+    ASSERT_EQ(files.getKept().size(), 1);
+    fs::permissions(files.getKept()[0], fs::perms::owner_all);
+    EXPECT_EQ(get(files.getKept()[0]), "secret");
+}
+
 TEST_F(FileReplacementTest, KeepsWhatIsSetAside) {
     const auto a = folder / "a", b = folder / "b";
     put(a, "of another note");

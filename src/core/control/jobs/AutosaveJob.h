@@ -37,7 +37,7 @@ public:
     JobType getType() override;
 
     /// Where the autosave of a note is, or of a new one if the path is empty
-    static auto fileFor(fs::path note) -> fs::path;
+    static auto fileFor(fs::path note, uint64_t document) -> fs::path;
 
 private:
     Control* control = nullptr;
@@ -47,5 +47,6 @@ private:
     UndoRedoHandler::Position position;
     size_t takenBefore;  ///< See XournalView::getTakenCount()
     fs::path target;
+    bool isPdfMissing = false;
     SaveHandler handler{SaveHandler::AUTOSAVE};  ///< Removes what it wrote, unless that was committed
 };

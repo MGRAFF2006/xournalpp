@@ -112,6 +112,7 @@ protected:
     std::string expected;      ///< Hash of the note's file as we know it, or empty
     std::string saved;         ///< and of the new one
     fs::path presentPdf;       ///< Was right already and has to be so at the end
+    std::vector<std::pair<fs::path, std::string>> presentImages;  ///< The same for pictures, with their hash
     std::shared_ptr<const std::string> pdf;
     std::vector<fs::path> keptFiles;
     fs::path recoveredFrom;    ///< The attached PDF of the note, when saving for recovery

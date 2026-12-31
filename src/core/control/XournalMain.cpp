@@ -1,5 +1,6 @@
 #include "XournalMain.h"
 
+#include <regex>  // for regex_match
 #include <algorithm>  // for copy, sort, max
 #include <array>      // for array
 #include <chrono>     // for time_point, duration, hours...
@@ -121,8 +122,9 @@ void checkForEmergencySave(Control* control) {
     std::error_code failed;
     for (fs::directory_iterator it(Util::getConfigFile("").parent_path(), failed), end; !failed && it != end;
          it.increment(failed)) {
-        const auto name = it->path().filename().string();
-        if (name.starts_with("emergencysave") && it->path().extension() == ".xopp") {
+        // Exactly the names from emergencySave() and of older versions. Others belong to the user
+        static const std::regex pattern("emergencysave(-[0-9]+)?\\.xopp");
+        if (std::regex_match(it->path().filename().string(), pattern)) {
             file = it->path();
         }
     }
@@ -143,7 +145,13 @@ void checkForEmergencySave(Control* control) {
                         if (!restored) {
                             return;  // The file is all there is
                         }
-                        ctrl->getDocument()->setFilepath("");
+                        auto* doc = ctrl->getDocument();
+                        doc->lock();
+                        doc->setFilepath("");
+                        if (doc->isAttachPdf()) {
+                            doc->setPdfAttributes({}, true);  // Else its name would be proposed for saving
+                        }
+                        doc->unlock();
 
                         // Todo Make sure the document is changed + ask for saving
                         ctrl->getUndoRedoHandler()->addUndoAction(std::make_unique<EmergencySaveRestore>());

@@ -34,6 +34,7 @@
 #include "model/XojPage.h"
 #include "util/PathUtil.h"
 
+#include "config-test.h"
 #include "filesystem.h"
 
 class AttachedPdfTest: public ::testing::Test {
@@ -186,6 +187,58 @@ TEST_F(AttachedPdfTest, OverlappingSavesKeepBothVersions) {
     s3.prepareSave(second.get(), note);
     s3.saveTo(note);
     EXPECT_EQ(s3.getKeptFiles().size(), 1);
+}
+
+TEST_F(AttachedPdfTest, RemembersEachFileItWasSavedTo) {
+    const auto note = folder / "note.xopp", elsewhere = folder / "elsewhere.xopp";
+    ASSERT_EQ(save(*annotate(makePdf("two.pdf", 2)), note), "");
+    LoadHandler l1, l2;
+    const auto here = l1.loadDocument(note), there = l2.loadDocument(note);
+    there->addPage(std::make_shared<XojPage>(100, 100));
+    EXPECT_EQ(save(*there, note), "");
+    // Save As in between must not forget what we know of the first file
+    EXPECT_EQ(save(*here, elsewhere), "");
+    EXPECT_EQ(save(*here, note), "");
+    EXPECT_EQ(load(folder / "note (other version).xopp"), Pages(3, 2));
+}
+
+TEST_F(AttachedPdfTest, AKeptVersionNeverTakesTheFilesOfAnother) {
+    const auto note = folder / "note.xopp";
+    ASSERT_EQ(save(*annotate(makePdf("two.pdf", 2)), note), "");
+    // The user moved an earlier one away, but not its PDF
+    const auto left = folder / "note (other version).xopp.bg.pdf";
+    fs::copy_file(makePdf("three.pdf", 3), left);
+    const auto before = content(left);
+    LoadHandler l1, l2;
+    const auto here = l1.loadDocument(note), there = l2.loadDocument(note);
+    there->addPage(std::make_shared<XojPage>(100, 100));
+    EXPECT_EQ(save(*there, note), "");
+    EXPECT_EQ(save(*here, note), "");
+    EXPECT_EQ(content(left), before);
+    EXPECT_EQ(load(folder / "note (other version 2).xopp"), Pages(3, 2));
+}
+
+TEST_F(AttachedPdfTest, APictureThatDisappearsWhileSavingIsNoticed) {
+    Document doc(&handler);
+    auto page = std::make_shared<XojPage>(100, 100);
+    BackgroundImage image;
+    image.loadFile(GET_TESTFILE(u8"images/r90.jpg"), nullptr);
+    ASSERT_FALSE(image.isEmpty());
+    image.setAttach(true);
+    page->setBackgroundImage(image);
+    page->setBackgroundType(PageType(PageTypeFormat::Image));
+    doc.addPage(page);
+    const auto note = folder / "note.xopp", picture = folder / "note.xopp.bg_1.png";
+    ASSERT_EQ(save(doc, note), "");
+    ASSERT_TRUE(fs::exists(picture));
+    SaveHandler saver;
+    saver.prepareSave(&doc, note);
+    saver.write(note);
+    fs::remove(picture);
+    saver.commit();
+    EXPECT_NE(saver.getErrorMessage(), "");
+    EXPECT_EQ(save(doc, note), "");
+    EXPECT_TRUE(fs::exists(picture));
 }
 
 TEST_F(AttachedPdfTest, APdfThatDisappearsWhileSavingIsNoticed) {

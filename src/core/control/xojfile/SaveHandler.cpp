@@ -1,5 +1,6 @@
 #include "SaveHandler.h"
 
+#include <algorithm>  // for any_of
 #include <cstring>  // for memcmp
 #include <array>      // for array
 #include <fstream>    // for ifstream, ofstream
@@ -63,6 +64,7 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& path) {
     this->expected = purpose == NOTE ? doc->getKnownHash(target) : std::string();
     this->saved.clear();
     this->presentPdf.clear();
+    this->presentImages.clear();
     this->pdf = doc->getPdfDocument().getContent();
     this->keptFiles.clear();
     this->recoveredFrom = purpose != NOTE && !doc->getFilepath().empty() ?
@@ -560,7 +562,13 @@ static fs::path keepVersion(const fs::path& note) {
     const auto folder = note.parent_path();
     const auto stem = note.stem().string();
     fs::path kept;
-    for (int i = 1; kept.empty() || fs::exists(fs::symlink_status(kept)); ++i) {
+    // Nothing that belongs to an earlier one may be there either
+    const auto isTaken = [&](const fs::path& name) {
+        return std::any_of(fs::directory_iterator(folder), fs::directory_iterator(), [&](const auto& file) {
+            return file.path().filename().string().starts_with(name.filename().string());
+        });
+    };
+    for (int i = 1; kept.empty() || isTaken(kept); ++i) {
         kept = folder / (stem + " (other version" + (i > 1 ? " " + std::to_string(i) : "") + ")" + note.extension().string());
     }
     FileReplacement files;
@@ -582,6 +590,12 @@ void SaveHandler::commit() {
             if (!presentPdf.empty() && !hasContent(presentPdf, *pdf)) {
                 throw fs::filesystem_error("The PDF was changed while saving. Please save again.", presentPdf,
                                            std::make_error_code(std::errc::io_error));
+            }
+            for (const auto& [image, hash]: presentImages) {
+                if (Util::contentHash(image) != hash) {
+                    throw fs::filesystem_error("The picture was changed while saving. Please save again.", image,
+                                               std::make_error_code(std::errc::io_error));
+                }
             }
             std::error_code failed;
             if (!expected.empty() && fs::exists(target, failed) && Util::contentHash(target) != expected) {
@@ -623,7 +637,9 @@ void SaveHandler::writeImages(const fs::path& filepath) {
         }
         const auto image = (fs::path(filepath) += ".") += info.newPath.value();
         attachments.push_back(image);
+        const auto hash = Util::contentHash(image);
         if (showsSame(image, info.image.getPixbuf())) {
+            presentImages.emplace_back(image, hash);
             continue;
         }
         GError* error = nullptr;

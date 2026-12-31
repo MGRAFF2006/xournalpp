@@ -298,7 +298,8 @@ public:
     void unblock();
 
     /// attachments lie beside the file and are removed with it
-    void setLastAutosaveFile(fs::path newAutosaveFile, std::vector<fs::path> attachments = {});
+    void setLastAutosaveFile(fs::path newAutosaveFile, std::vector<fs::path> attachments = {},
+                             bool keepPrevious = false);
     void autosaveFinished();
     void deleteLastAutosaveFile();
 
