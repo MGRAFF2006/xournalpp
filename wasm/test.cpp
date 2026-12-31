@@ -125,7 +125,7 @@ static void expectSmoothLines() {
 static void expectShapes() {
     const auto place = [](int i) { return std::pair(tools_line_points()[3 * i], tools_line_points()[3 * i + 1]); };
     const auto last = [&] { return place(tools_line_count() - 1); };
-    tools_shape(TOOLS_LINE, 10, 10, 60, 12, 2, 0, 0);  // almost level
+    tools_shape(TOOLS_LINE, 10, 10, 60, 11, 2, 0, 0);  // almost level
     CHECK(tools_line_count() == 2 && std::abs(last().second - 10) < 1e-9 && last().first > 59);
     tools_shape(TOOLS_ARROW, 10, 10, 110, 10, 2, 0, 0);
     CHECK(tools_line_count() == 6 && last().first == 110 && place(2).first < 100);

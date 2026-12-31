@@ -5,8 +5,8 @@ import { drawStroke, InkSurface } from './ink.ts';
 import type { ContactHandler } from './ink.ts';
 import { pointWidth } from './model.ts';
 import type { Stroke, Tool } from './model.ts';
-import { loadTools, shaper, SHAPES, smoother } from './form.ts';
-import type { Shape, Steady } from './form.ts';
+import { LINES, loadTools, shaper, SHAPES, smoother } from './form.ts';
+import type { Lines, Shape } from './form.ts';
 import type { Page, Selection, Status } from './protocol.ts';
 import { SelectionBox } from './select.ts';
 import type { Rect, Spot } from './select.ts';
@@ -20,7 +20,7 @@ const KEYS: Record<string, ToolName> = { p: 'pen', h: 'highlighter', g: 'shape',
 const WIDTHS: Record<'pen' | 'highlighter', Record<string, string>> = { pen: { '0.42': 'Very fine', '0.85': 'Fine', '1.41': 'Medium', '2.26': 'Thick', '5.67': 'Very thick' }, highlighter: { '2.83': 'Fine', '8.5': 'Medium', '19.84': 'Thick' } };
 const COLOURS: Record<'pen' | 'highlighter', Record<string, string>> = { pen: { Black: '#000000', Blue: '#3333cc', Red: '#ff0000', Green: '#008000', Orange: '#ff8000', Purple: '#8000c0', Gray: '#808080' }, highlighter: { Yellow: '#ffff00', Green: '#00ff00', 'Light blue': '#00c0ff', Pink: '#ff80c0', Orange: '#ff8000' } };
 const HINTS: Partial<Record<ToolName, string>> = { select: 'Draw around things, or tap one.', text: 'Tap a place or a text.', hand: 'Drag to scroll. Two fingers zoom.', shape: 'Draw a line, triangle, rectangle or circle by hand. It becomes even.' };
-const choices = { pen: { color: '#000000', width: 1.41 }, shape: { color: '#000000', width: 1.41 }, highlighter: { color: '#ffff00', width: 8.5 }, eraser: { size: 5, whole: false }, text: { color: '#000000', size: 12, follow: true, around: false }, select: { box: false }, finger: false, steady: { lines: 'off', hand: 'off' } as Steady, form: { kind: 'free', equal: false, centered: false } as Shape };
+const choices = { pen: { color: '#000000', width: 1.41 }, shape: { color: '#000000', width: 1.41 }, highlighter: { color: '#ffff00', width: 8.5 }, eraser: { size: 5, whole: false }, text: { color: '#000000', size: 12, follow: true, around: false }, select: { box: false }, finger: false, lines: 'drawn' as Lines, form: { kind: 'free', equal: false, centered: false } as Shape };
 
 const part = <T extends HTMLElement = HTMLElement>(name: string) => document.querySelector<T>(`[data-part="${name}"]`)!;
 const text = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -57,7 +57,7 @@ async function ask<T>(work: (core: CoreClient) => Promise<T>): Promise<T | undef
 
 const ink = new InkSurface(live, {
   onStroke: stroke => wrote(stroke),
-  former: stroke => tool === 'shape' ? shaper(stroke, choices.form) : smoother(stroke, choices.steady, zoom()),
+  former: stroke => tool === 'shape' ? shaper(stroke, choices.form) : smoother(stroke, choices.lines, zoom()),
   onContact: (kind, spot, event) => contact(kind, spot, event),
   onTap: (_, event) => { const page = strip.at(event.clientX, event.clientY); if (page === undefined) return; activate(page); void tap(placeAt(event.clientX, event.clientY)); },
   onGesture: active => { gesture = active; if (!active) queueMicrotask(() => { if (gesture) return; const next = afterGesture; afterGesture = undefined; next?.(); follow(); }); },
@@ -357,7 +357,7 @@ function controls() {
   const palette = COLOURS[drawing]; if (shownColours !== drawing) { shownColours = drawing; part('colours').replaceChildren(...Object.entries(palette).map(([name, value]) => { const button = document.createElement('button'); button.title = name; button.setAttribute('aria-label', name); button.dataset.colour = value; button.style.setProperty('--swatch', value); return button; })); const width = part<HTMLSelectElement>('width'); width.replaceChildren(...Object.entries(WIDTHS[drawing]).map(([value, name]) => new Option(name, value))); }
   if (style) { for (const button of part('colours').children) button.setAttribute('aria-pressed', String((button as HTMLElement).dataset.colour === style.color)); if (style.width) part<HTMLSelectElement>('width').value = String(style.width); part<HTMLInputElement>('colour').value = style.color; }
   else for (const button of part('colours').children) button.setAttribute('aria-pressed', 'false');
-  part('width').parentElement!.hidden = !style?.width; part('steady').hidden = tool !== 'pen' && tool !== 'highlighter'; part<HTMLSelectElement>('lines').value = choices.steady.lines; part<HTMLSelectElement>('hand').value = choices.steady.hand;
+  part('width').parentElement!.hidden = !style?.width; part('lines').parentElement!.hidden = tool !== 'pen' && tool !== 'highlighter'; part<HTMLSelectElement>('lines').value = choices.lines;
   const { kind, equal, centered } = choices.form, wide = !['free', 'line', 'arrow', 'arrows'].includes(kind); part<HTMLSelectElement>('form').value = kind; part<HTMLInputElement>('equal').checked = equal; part<HTMLInputElement>('centered').checked = centered; part('equal').parentElement!.hidden = part('centered').parentElement!.hidden = !wide;
   if (tool === 'shape' && kind !== 'free') part('hint').textContent = wide && centered ? 'Drag outwards from the middle.' : 'Drag from one end to the other.';
   const sizes = part<HTMLSelectElement>('size'), size = String(Math.round(looks.size * 10) / 10); if (![...sizes.options].some(({ value }) => value === size)) sizes.add(new Option(size)); sizes.value = size; part<HTMLInputElement>('follow').checked = looks.follow; part<HTMLInputElement>('around').checked = looks.around;
@@ -396,21 +396,21 @@ part('colour').addEventListener('change', event => restyle((event.currentTarget 
 part('width').addEventListener('change', event => { if (tool === 'pen' || tool === 'shape' || tool === 'highlighter') { choices[tool].width = Number((event.currentTarget as HTMLSelectElement).value); remember(); setTool(tool); } });
 part('size').addEventListener('change', event => restyleText({ size: Number((event.currentTarget as HTMLSelectElement).value) }));
 for (const name of ['follow', 'around'] as const) part(name).addEventListener('change', event => restyleText({ [name]: (event.currentTarget as HTMLInputElement).checked }));
-function steady(looks: Partial<Steady>) {
-  Object.assign(choices.steady, looks); remember();
-  if (choices.steady.lines !== 'off' || choices.steady.hand !== 'off') loadTools().catch(error => say(`Lines cannot be smoothed now: ${text(error)}`));
+function lines(kind: Lines) {
+  choices.lines = kind; remember();
+  if (kind !== 'drawn') loadTools().catch(error => say(`Lines cannot be smoothed now: ${text(error)}`));
 }
 function form(looks: Partial<Shape>) {
   Object.assign(choices.form, looks); remember();
   if (choices.form.kind !== 'free') loadTools().catch(error => say(`Shapes cannot be drawn now: ${text(error)}`));
 }
 part('form').append(...Object.entries(SHAPES).map(([value, name]) => new Option(name, value)));
-steady({}); form({});
+part('lines').append(...Object.entries(LINES).map(([value, [name]]) => new Option(name, value)));
+lines(choices.lines in LINES ? choices.lines : 'drawn'); form({});
 part('form').addEventListener('change', event => form({ kind: (event.currentTarget as HTMLSelectElement).value as Shape['kind'] }));
 part('equal').addEventListener('change', event => form({ equal: (event.currentTarget as HTMLInputElement).checked }));
 part('centered').addEventListener('change', event => form({ centered: (event.currentTarget as HTMLInputElement).checked }));
-part('lines').addEventListener('change', event => steady({ lines: (event.currentTarget as HTMLSelectElement).value as Steady['lines'] }));
-part('hand').addEventListener('change', event => steady({ hand: (event.currentTarget as HTMLSelectElement).value as Steady['hand'] }));
+part('lines').addEventListener('change', event => lines((event.currentTarget as HTMLSelectElement).value as Lines));
 part('rubber').addEventListener('change', event => { choices.eraser.size = Number((event.currentTarget as HTMLSelectElement).value); remember(); });
 part('erasing').addEventListener('change', event => { choices.eraser.whole = (event.currentTarget as HTMLSelectElement).value === 'whole'; remember(); });
 part('way').addEventListener('change', event => { choices.select.box = (event.currentTarget as HTMLSelectElement).value === 'box'; remember(); });

@@ -48,6 +48,7 @@ void tools_line_begin(int smooth, double amount, int steady, double z, double wi
     options.preprocessor = static_cast<Preprocessor>(steady);
     options.buffersize = static_cast<size_t>(std::max(1., amount));
     options.sigma = std::max(.01, amount);
+    options.deadzoneRadius = 4;  // In CSS pixels. The desktop's 1.3 is hardly noticeable here
     zoom = z;
     line = {};
     line.width = width;

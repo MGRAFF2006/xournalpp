@@ -1,8 +1,9 @@
 import { pointWidth } from './model.ts';
 import type { Point, Stroke } from './model.ts';
 
-/** `lines` smooths what is drawn, `hand` holds back small movements. */
-export interface Steady { lines: 'off' | 'light' | 'strong'; hand: 'off' | 'still' | 'heavy' }
+/** What Xournal++ does to a line while it is drawn: name, average, its amount, preprocessor. See wasm/tools.h */
+export const LINES = { drawn: ['As drawn', 0, 1, 0], light: ['Smoother', 2, .5, 0], strong: ['Very smooth', 1, 20, 0], still: ['Ignore trembling', 0, 1, 1], heavy: ['Heavy pen', 0, 1, 2] } as const;
+export type Lines = keyof typeof LINES;
 /** Gives a stroke its points while it is drawn. Both return the first point that looks different now. */
 export interface Former { add(point: Point): number; end(): number }
 
@@ -24,12 +25,12 @@ export function loadTools(): Promise<void> {
 }
 
 /** Nothing if it is switched off or still loading: the line is then drawn as it comes. */
-export function smoother(stroke: Stroke, { lines, hand }: Steady, zoom: number): Former | undefined {
+export function smoother(stroke: Stroke, lines: Lines, zoom: number): Former | undefined {
   const core = tools, first = stroke.points[0];
-  if (!core || !first || (lines === 'off' && hand === 'off')) return undefined;
+  if (!core || !first || lines === 'drawn') return undefined;
   const factor = (point: Point) => stroke.pressure ? pointWidth(stroke, point) / stroke.width : -1;
   let last = first;
-  core._tools_line_begin(lines === 'off' ? 0 : lines === 'light' ? 2 : 1, lines === 'light' ? .5 : 20, hand === 'off' ? 0 : hand === 'still' ? 1 : 2, zoom, stroke.width, first.x, first.y, factor(first), first.time);
+  const [, smooth, amount, steady] = LINES[lines]; core._tools_line_begin(smooth, amount, steady, zoom, stroke.width, first.x, first.y, factor(first), first.time);
   const take = (from: number) => {
     const count = core._tools_line_count(), start = core._tools_line_points() / 8, values = core.HEAPF64;
     stroke.points.length = Math.min(from, stroke.points.length);
