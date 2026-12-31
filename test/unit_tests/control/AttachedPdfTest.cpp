@@ -308,6 +308,23 @@ TEST_F(AttachedPdfTest, ANoteThatBecameALinkToItsCopyLeavesTheCopyAlone) {
     EXPECT_EQ(load(copy), Pages(2, 2));
 }
 
+TEST_F(AttachedPdfTest, ANoteOpenedThroughALinkToARecoveryGetsItsOwnFile) {
+    const auto recovery = folder / ".note.1.autosave.xopp", copy = folder / "copy.xopp";
+    ASSERT_EQ(save(*annotate(makePdf("two.pdf", 2)), recovery, /*forRecovery=*/true), "");
+    std::error_code failed;
+    fs::create_symlink(recovery, copy, failed);
+    if (failed) {
+        GTEST_SKIP() << "no links in " << folder;
+    }
+    LoadHandler loader;
+    const auto opened = loader.loadDocument(copy);
+    opened->addPage(std::make_shared<XojPage>(100, 100));
+    EXPECT_EQ(save(*opened, copy), "");
+    fs::remove(recovery);
+    fs::remove(recovery.string() + ".bg.pdf");
+    EXPECT_EQ(load(copy), Pages(3, 2));
+}
+
 TEST_F(AttachedPdfTest, RecoveryReplacesALinkAndNotTheNote) {
     const auto note = folder / "note.xopp", recovery = folder / ".note.autosave.xopp";
     auto doc = annotate(makePdf("two.pdf", 2));

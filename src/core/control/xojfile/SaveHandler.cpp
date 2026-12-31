@@ -63,6 +63,9 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& path) {
     // What lies beside the note belongs beside the real file. But recovery files, and notes that were no links when we
     // opened or saved them, became links by another program that saves space. What they lead to belongs to others
     this->target = purpose != NOTE || doc->isKnown(path) ? path : Util::resolveLinks(path);
+    if (target.filename().string().ends_with(".autosave.xopp")) {
+        this->target = path;  // Also made by such a program. Recovery files are deleted some time
+    }
     this->expected = purpose == NOTE ? doc->getKnownHash(target) : std::string();
     this->saved.clear();
     this->presentPdf.clear();
