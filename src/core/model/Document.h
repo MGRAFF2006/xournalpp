@@ -49,6 +49,7 @@ public:
     bool isInUse(const fs::path& file) const;
     /// What the file of the note contained when it was opened or saved here last
     void setKnownContent(const fs::path& file, std::string hash) { known[file] = std::move(hash); }
+    bool isKnown(const fs::path& file) const { return known.contains(file); }
     /// The hash from setKnownContent(), or nothing for other files
     std::string getKnownHash(const fs::path& file) const {
         const auto it = known.find(file);

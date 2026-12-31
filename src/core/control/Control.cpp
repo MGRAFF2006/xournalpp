@@ -1622,6 +1622,13 @@ void Control::askToOpenFile() {
 }
 
 void Control::replaceDocument(std::unique_ptr<Document> doc, int scrollToPage) {
+    this->doc->lock_shared();
+    const bool isIncomplete = !this->doc->getMissingFile().empty();
+    this->doc->unlock_shared();
+    if (isIncomplete) {
+        // It was complete when we asked about closing, but choosing the next one can take a while
+        keepLastAutosaveFile();
+    }
     this->closeDocument();
 
     fs::path filepath = doc->getFilepath();

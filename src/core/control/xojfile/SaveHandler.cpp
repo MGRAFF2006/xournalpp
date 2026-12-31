@@ -59,15 +59,10 @@ SaveHandler::SaveHandler(Purpose purpose): purpose(purpose) {
 
 SaveHandler::~SaveHandler() = default;
 
-fs::path SaveHandler::realFile(const fs::path& path) const {
-    const auto real = purpose == NOTE ? Util::resolveLinks(path) : path;
-    // A link to a recovery file was made by another program. The note must not move there
-    return real.filename().string().ends_with(".autosave.xopp") ? path : real;
-}
-
 void SaveHandler::prepareSave(const Document* doc, const fs::path& path) {
-    // What lies beside the note belongs beside the real file
-    this->target = realFile(path);
+    // What lies beside the note belongs beside the real file. But recovery files, and notes that were no links when we
+    // opened or saved them, became links by another program that saves space. What they lead to belongs to others
+    this->target = purpose != NOTE || doc->isKnown(path) ? path : Util::resolveLinks(path);
     this->expected = purpose == NOTE ? doc->getKnownHash(target) : std::string();
     this->saved.clear();
     this->presentPdf.clear();
@@ -539,15 +534,14 @@ void SaveHandler::saveTo(const fs::path& path, ProgressListener* listener) {
     commit();
 }
 
-void SaveHandler::write(const fs::path& path, ProgressListener* listener) {
+void SaveHandler::write(const fs::path& /*the one from prepareSave()*/, ProgressListener* listener) {
     if (!this->errorMessage.empty()) {
         return;  // Without its PDF, the note must not replace the one before
     }
     try {
-        const fs::path filepath = realFile(path);
-        writeImages(filepath);
+        writeImages(target);
         // The note comes last, so that it is there at any time
-        const fs::path note = files.add(filepath);
+        const fs::path note = files.add(target);
         GzOutputStream out(note);
         if (out.getLastError().empty()) {
             saveTo(&out, listener);

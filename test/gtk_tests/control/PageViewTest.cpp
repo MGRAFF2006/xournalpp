@@ -378,6 +378,22 @@ class AutosaveOfAReopenedNote: public PageViewTest {
         control->deleteLastAutosaveFile();  // As when quitting, without any change
         EXPECT_TRUE(fs::exists(complete));
         EXPECT_TRUE(fs::exists(complete.string() + ".bg.pdf")) << "this can be the last copy";
+
+        // The same if it disappears while another one is chosen
+        fs::copy_file(complete.string() + ".bg.pdf", note.string() + ".bg.pdf");
+        open();
+        job = new AutosaveJob(control);
+        job->execute();
+        settle();
+        job->unref();
+        const auto last = AutosaveJob::fileFor(note, control->getUndoRedoHandler()->getDocumentId());
+        ASSERT_TRUE(fs::exists(last.string() + ".bg.pdf"));
+        fs::remove(note.string() + ".bg.pdf");
+        control->openFileWithoutSavingTheCurrentDocument(GET_TESTFILE(u8"packaged_xopp/pdfBackground/new.xopp"), false, -1,
+                                                         [](bool) {});
+        settle();
+        control->deleteLastAutosaveFile();
+        EXPECT_TRUE(fs::exists(last.string() + ".bg.pdf"));
         fs::remove_all(folder);
     }
 };
