@@ -34,6 +34,14 @@ test('writes, undoes and redoes', async ({ page }) => {
   await page.getByRole('button', { name: 'Undo' }).click(); await expect.poll(() => ink(page, ...EMPTY)).toBe(before);
   await page.keyboard.press('Control+y'); await expect.poll(() => ink(page, ...EMPTY)).toBe(after); await expect(page.locator('[data-part=message]')).toBeEmpty();
 });
+test('smooths shaky lines only when asked to', async ({ page }) => {
+  await open(page); const zigzag = Array.from({ length: 60 }, (_, i): [number, number] => [110 + i * 4.5, 590 + (i % 2 ? 6 : -6)]), edge = () => ink(page, 150, 582, 200, 3);
+  await drag(page, zigzag); await expect.poll(() => ink(page, ...EMPTY)).toBeGreaterThan(100); await expect.poll(edge).toBeGreaterThan(20); await page.getByRole('button', { name: 'Undo' }).click(); await expect.poll(edge).toBe(0);
+  const loaded = page.waitForResponse(/xournalpp-tools\.wasm/); await page.getByLabel('Smooth').selectOption('strong'); await loaded; await page.waitForTimeout(300);
+  await drag(page, zigzag); await expect.poll(() => ink(page, ...EMPTY)).toBeGreaterThan(100); await kept(page); expect(await edge()).toBe(0);
+  // It ends where the pen was, and the choice stays
+  expect(await ink(page, 366, 580, 14, 20)).toBeGreaterThan(5); await page.reload(); await expect(page.getByLabel('Smooth')).toHaveValue('strong');
+});
 test('makes a rough rectangle even', async ({ page }) => {
   await open(page); await tool(page, 'Shape'); await drag(page, [[110, 575], [380, 577], [378, 700], [112, 698], [110, 576]]);
   await expect(page.getByRole('button', { name: 'Undo' })).toBeEnabled(); await kept(page);

@@ -16,6 +16,6 @@ PKG_CONFIG=$work/pkg-config emcmake cmake -S "$here" -B "$work/core" -G Ninja -D
     -DCMAKE_FIND_ROOT_PATH="$work/prefix" -DCORE_LINK_FLAGS="${CORE_LINK_FLAGS:-}"
 cmake --build "$work/core" -- -k 0
 mkdir -p "$work/web"
-cp "$work"/core/xournalpp-core.* "$work/web/"
+cp "$work"/core/xournalpp-{core,tools}.{js,wasm} "$work/web/"
 ls -l "$work/web"
 gzip -9 -c "$work/web/xournalpp-core.wasm" | wc -c

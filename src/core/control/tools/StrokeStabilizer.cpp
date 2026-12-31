@@ -8,62 +8,61 @@
 #include <numeric>    // for accumulate
 #include <vector>     // for vector
 
-#include "control/settings/Settings.h"           // for Settings
-#include "control/tools/StrokeStabilizerEnum.h"  // for Preprocessor, Averag...
+#include <glib.h>  // for g_warning
+
 #include "model/SplineSegment.h"                 // for SplineSegment
-#include "model/Stroke.h"                        // for Stroke
 
 /**
  * StrokeStabilizer::get
  */
-auto StrokeStabilizer::get(Settings* settings) -> std::unique_ptr<StrokeStabilizer::Base> {
+auto StrokeStabilizer::get(const Options& options) -> std::unique_ptr<StrokeStabilizer::Base> {
 
-    AveragingMethod averagingMethod = settings->getStabilizerAveragingMethod();
-    Preprocessor preprocessor = settings->getStabilizerPreprocessor();
+    AveragingMethod averagingMethod = options.averagingMethod;
+    Preprocessor preprocessor = options.preprocessor;
 
     if (averagingMethod == AveragingMethod::ARITHMETIC) {
         if (preprocessor == Preprocessor::DEADZONE) {
             return std::make_unique<StrokeStabilizer::ArithmeticDeadzone>(
-                    settings->getStabilizerFinalizeStroke(), settings->getStabilizerBuffersize(),
-                    settings->getStabilizerDeadzoneRadius(), settings->getStabilizerCuspDetection());
+                    options.finalizeStroke, options.buffersize,
+                    options.deadzoneRadius, options.cuspDetection);
         }
 
         if (preprocessor == Preprocessor::INERTIA) {
             return std::make_unique<StrokeStabilizer::ArithmeticInertia>(
-                    settings->getStabilizerFinalizeStroke(), settings->getStabilizerBuffersize(),
-                    settings->getStabilizerDrag(), settings->getStabilizerMass());
+                    options.finalizeStroke, options.buffersize,
+                    options.drag, options.mass);
         }
 
-        return std::make_unique<StrokeStabilizer::Arithmetic>(settings->getStabilizerFinalizeStroke(),
-                                                              settings->getStabilizerBuffersize());
+        return std::make_unique<StrokeStabilizer::Arithmetic>(options.finalizeStroke,
+                                                              options.buffersize);
     }
 
     if (averagingMethod == AveragingMethod::VELOCITY_GAUSSIAN) {
         if (preprocessor == Preprocessor::DEADZONE) {
             return std::make_unique<StrokeStabilizer::VelocityGaussianDeadzone>(
-                    settings->getStabilizerFinalizeStroke(), settings->getStabilizerSigma(),
-                    settings->getStabilizerDeadzoneRadius(), settings->getStabilizerCuspDetection());
+                    options.finalizeStroke, options.sigma,
+                    options.deadzoneRadius, options.cuspDetection);
         }
 
         if (preprocessor == Preprocessor::INERTIA) {
             return std::make_unique<StrokeStabilizer::VelocityGaussianInertia>(
-                    settings->getStabilizerFinalizeStroke(), settings->getStabilizerSigma(),
-                    settings->getStabilizerDrag(), settings->getStabilizerMass());
+                    options.finalizeStroke, options.sigma,
+                    options.drag, options.mass);
         }
 
-        return std::make_unique<StrokeStabilizer::VelocityGaussian>(settings->getStabilizerFinalizeStroke(),
-                                                                    settings->getStabilizerSigma());
+        return std::make_unique<StrokeStabilizer::VelocityGaussian>(options.finalizeStroke,
+                                                                    options.sigma);
     }
 
     if (preprocessor == Preprocessor::DEADZONE) {
-        return std::make_unique<StrokeStabilizer::Deadzone>(settings->getStabilizerFinalizeStroke(),
-                                                            settings->getStabilizerDeadzoneRadius(),
-                                                            settings->getStabilizerCuspDetection());
+        return std::make_unique<StrokeStabilizer::Deadzone>(options.finalizeStroke,
+                                                            options.deadzoneRadius,
+                                                            options.cuspDetection);
     }
 
     if (preprocessor == Preprocessor::INERTIA) {
         return std::make_unique<StrokeStabilizer::Inertia>(
-                settings->getStabilizerFinalizeStroke(), settings->getStabilizerDrag(), settings->getStabilizerMass());
+                options.finalizeStroke, options.drag, options.mass);
     }
 
     /**
@@ -87,8 +86,7 @@ void StrokeStabilizer::Active::quadraticSplineTo(const Event& ev) {
     /**
      * Using the last two points of the stroke, draw a spline quadratic segment to the coordinates of ev.
      */
-    Stroke* stroke = strokeHandler->getStroke();
-    size_t pointCount = stroke->getPointCount();
+    size_t pointCount = strokeHandler->getPointCount();
     if (pointCount <= 0) {
         return;
     }
@@ -104,11 +102,11 @@ void StrokeStabilizer::Active::quadraticSplineTo(const Event& ev) {
     /**
      * Draw a quadratic spline segment, with first tangent vector parallel to AB
      */
-    Point B = stroke->getPoint(pointCount - 1);
-    const Point A = stroke->getPoint(pointCount - 2);
+    Point B = strokeHandler->getPoint(pointCount - 1);
+    const Point A = strokeHandler->getPoint(pointCount - 2);
 
-    const bool usePressure = ev.pressure != Point::NO_PRESSURE && stroke->getToolType().isPressureSensitive();
-    const Point C(ev.x / zoom, ev.y / zoom, usePressure ? ev.pressure * stroke->getWidth() : Point::NO_PRESSURE);
+    const bool usePressure = ev.pressure != Point::NO_PRESSURE && strokeHandler->hasPressure;
+    const Point C(ev.x / zoom, ev.y / zoom, usePressure ? ev.pressure * strokeHandler->getWidth() : Point::NO_PRESSURE);
 
     MathVect2 vAB(A, B);
     MathVect2 vBC(B, C);
@@ -137,7 +135,7 @@ void StrokeStabilizer::Active::quadraticSplineTo(const Event& ev) {
     if (usePressure) {
         double coeff = normBC / 2 + distance;  // Very rough estimation of the spline's length
         B.z = (coeff * A.z + normAB * C.z) / (normAB + coeff);
-        stroke->setLastPressure(B.z);
+        strokeHandler->setLastWidth(B.z);
     }
 
     // Quadratic control point
@@ -167,12 +165,12 @@ void StrokeStabilizer::Active::quadraticSplineTo(const Event& ev) {
 /**
  * StrokeStabilizer::Deadzone
  */
-void StrokeStabilizer::Deadzone::recordFirstEvent(const PositionInputData& pos) {
+void StrokeStabilizer::Deadzone::recordFirstEvent(const Input& pos) {
     lastEvent = Event(pos);
     lastPaintedEvent = lastEvent;
 }
 
-void StrokeStabilizer::Deadzone::processEvent(const PositionInputData& pos) {
+void StrokeStabilizer::Deadzone::processEvent(const Input& pos) {
 
     /**
      * Record the event for the stroke finisher
@@ -237,13 +235,12 @@ void StrokeStabilizer::Deadzone::processEvent(const PositionInputData& pos) {
 }
 
 void StrokeStabilizer::Deadzone::rebalanceStrokePressures() {
-    Stroke* stroke = strokeHandler->getStroke();
-    size_t pointCount = stroke->getPointCount();
+    size_t pointCount = strokeHandler->getPointCount();
     if (pointCount >= 3) {
         /**
          * Smoothen a little bit the pressure variations
          */
-        stroke->setSecondToLastPressure((stroke->getPoint(pointCount - 2).z + stroke->getPoint(pointCount - 3).z) / 2);
+        strokeHandler->setSecondToLastWidth((strokeHandler->getPoint(pointCount - 2).z + strokeHandler->getPoint(pointCount - 3).z) / 2);
     }
 }
 
@@ -251,12 +248,12 @@ void StrokeStabilizer::Deadzone::rebalanceStrokePressures() {
 /**
  * StrokeStabilizer::Inertia
  */
-void StrokeStabilizer::Inertia::recordFirstEvent(const PositionInputData& pos) {
+void StrokeStabilizer::Inertia::recordFirstEvent(const Input& pos) {
     lastEvent = Event(pos);
     lastPaintedEvent = lastEvent;
 }
 
-void StrokeStabilizer::Inertia::processEvent(const PositionInputData& pos) {
+void StrokeStabilizer::Inertia::processEvent(const Input& pos) {
 
     /**
      * Record the event for the stroke finisher
@@ -277,13 +274,12 @@ void StrokeStabilizer::Inertia::processEvent(const PositionInputData& pos) {
 }
 
 void StrokeStabilizer::Inertia::rebalanceStrokePressures() {
-    Stroke* stroke = strokeHandler->getStroke();
-    size_t pointCount = stroke->getPointCount();
+    size_t pointCount = strokeHandler->getPointCount();
     if (pointCount >= 3) {
         /**
          * Smoothen a little bit the pressure variations
          */
-        stroke->setSecondToLastPressure((stroke->getPoint(pointCount - 2).z + stroke->getPoint(pointCount - 3).z) / 2);
+        strokeHandler->setSecondToLastWidth((strokeHandler->getPoint(pointCount - 2).z + strokeHandler->getPoint(pointCount - 3).z) / 2);
     }
 }
 
@@ -291,11 +287,11 @@ void StrokeStabilizer::Inertia::rebalanceStrokePressures() {
 /**
  * StrokeStabilizer::Arithmetic
  */
-void StrokeStabilizer::Arithmetic::recordFirstEvent(const PositionInputData& pos) {
+void StrokeStabilizer::Arithmetic::recordFirstEvent(const Input& pos) {
     eventBuffer.assign(Event(pos));  // Fill the buffer with copies of Event(pos)
 }
 
-void StrokeStabilizer::Arithmetic::averageAndPaint(const Event& ev, guint32 timestamp) {
+void StrokeStabilizer::Arithmetic::averageAndPaint(const Event& ev, uint32_t timestamp) {
     /**
      * Push the event and overwrite the oldest event in the buffer
      */
@@ -321,7 +317,7 @@ void StrokeStabilizer::Arithmetic::averageAndPaint(const Event& ev, guint32 time
 
 auto StrokeStabilizer::Arithmetic::getLastEvent() -> Event { return eventBuffer.front(); }
 
-void StrokeStabilizer::Arithmetic::resetBuffer(Event& ev, guint32 timestamp) {
+void StrokeStabilizer::Arithmetic::resetBuffer(Event& ev, uint32_t timestamp) {
     if (eventBuffer.back() != ev) {
         eventBuffer.assign(ev);  // Replace the entire content of the buffer with copies of ev
     }
@@ -330,12 +326,12 @@ void StrokeStabilizer::Arithmetic::resetBuffer(Event& ev, guint32 timestamp) {
 /**
  * StrokeStabilizer::VelocityGaussian
  */
-void StrokeStabilizer::VelocityGaussian::recordFirstEvent(const PositionInputData& pos) {
+void StrokeStabilizer::VelocityGaussian::recordFirstEvent(const Input& pos) {
     eventBuffer.emplace_front(pos);
     lastEventTimestamp = pos.timestamp;
 }
 
-void StrokeStabilizer::VelocityGaussian::averageAndPaint(const Event& ev, guint32 timestamp) {
+void StrokeStabilizer::VelocityGaussian::averageAndPaint(const Event& ev, uint32_t timestamp) {
 
     /**
      * Compute the velocity (if possible) and push the event to eventBuffer
@@ -347,7 +343,7 @@ void StrokeStabilizer::VelocityGaussian::averageAndPaint(const Event& ev, guint3
          * Issue: timestamps are in ms. They are not precise enough. Different events can have the same timestamp.
          */
         VelocityEvent& last = eventBuffer.front();
-        guint32 timelaps = timestamp - lastEventTimestamp;
+        uint32_t timelaps = timestamp - lastEventTimestamp;
         if (timelaps == 0) {
             timelaps = 1;
         }
@@ -396,7 +392,7 @@ auto StrokeStabilizer::VelocityGaussian::getLastEvent() -> Event {
     return eventBuffer.front();
 }
 
-void StrokeStabilizer::VelocityGaussian::resetBuffer(Event& ev, guint32 timestamp) {
+void StrokeStabilizer::VelocityGaussian::resetBuffer(Event& ev, uint32_t timestamp) {
     if (eventBuffer.size() != 1 || lastEventTimestamp != timestamp || eventBuffer.front() != ev) {
         eventBuffer.clear();
         lastEventTimestamp = timestamp;

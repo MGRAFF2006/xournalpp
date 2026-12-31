@@ -40,10 +40,26 @@
 
 using xoj::util::Rectangle;
 
+static StrokeStabilizer::Options getStabilizerOptions(const Settings& s) {
+    return {.averagingMethod = s.getStabilizerAveragingMethod(),
+            .preprocessor = s.getStabilizerPreprocessor(),
+            .finalizeStroke = s.getStabilizerFinalizeStroke(),
+            .buffersize = s.getStabilizerBuffersize(),
+            .sigma = s.getStabilizerSigma(),
+            .deadzoneRadius = s.getStabilizerDeadzoneRadius(),
+            .cuspDetection = s.getStabilizerCuspDetection(),
+            .drag = s.getStabilizerDrag(),
+            .mass = s.getStabilizerMass()};
+}
+
+static StrokeStabilizer::Input toStabilizer(const PositionInputData& pos) {
+    return {pos.x, pos.y, pos.pressure, pos.timestamp};
+}
+
 StrokeHandler::StrokeHandler(Control* control, const PageRef& page):
         InputHandler(control, page),
         snappingHandler(control->getSettings()),
-        stabilizer(StrokeStabilizer::get(control->getSettings())),
+        stabilizer(StrokeStabilizer::get(getStabilizerOptions(*control->getSettings()))),
         viewPool(std::make_shared<xoj::util::DispatchPool<xoj::view::StrokeToolView>>()) {
     snappingHandler.setPageRef(page);
 }
@@ -66,55 +82,8 @@ auto StrokeHandler::onMotionNotifyEvent(const PositionInputData& pos, double zoo
         return true;
     }
 
-    stabilizer->processEvent(pos);
+    stabilizer->processEvent(toStabilizer(pos));
     return true;
-}
-
-void StrokeHandler::paintTo(Point point) {
-    if (this->hasPressure && point.z > 0.0) {
-        point.z *= this->stroke->getWidth();
-    }
-
-    size_t pointCount = stroke->getPointCount();
-
-    if (pointCount > 0) {
-        Point endPoint = stroke->getPoint(pointCount - 1);
-        double distance = point.lineLengthTo(endPoint);
-        if (distance < PIXEL_MOTION_THRESHOLD) {  //(!validMotion(point, endPoint)) {
-            if (pointCount == 1 && this->hasPressure && endPoint.z < point.z) {
-                // Record the possible increase in pressure for the first point
-                this->stroke->setLastPressure(point.z);
-                this->viewPool->dispatch(xoj::view::StrokeToolView::THICKEN_FIRST_POINT_REQUEST, point.z);
-            }
-            return;
-        }
-        if (this->hasPressure) {
-            /**
-             * Both device and tool are pressure sensitive
-             */
-            if (const double widthDelta = point.z - endPoint.z;
-                -widthDelta > MAX_WIDTH_VARIATION || widthDelta > MAX_WIDTH_VARIATION) {
-                /**
-                 * If the width variation is to big, decompose into shorter segments.
-                 * Those segments can not be shorter than PIXEL_MOTION_THRESHOLD
-                 */
-                double nbSteps = std::min(std::ceil(std::abs(widthDelta) / MAX_WIDTH_VARIATION),
-                                          std::floor(distance / PIXEL_MOTION_THRESHOLD));
-                double stepLength = 1.0 / nbSteps;
-                Point increment((point.x - endPoint.x) * stepLength, (point.y - endPoint.y) * stepLength,
-                                widthDelta * stepLength);
-                endPoint.z += increment.z;
-
-                for (int i = 1; i < static_cast<int>(nbSteps); i++) {  // The last step is done below
-                    endPoint.x += increment.x;
-                    endPoint.y += increment.y;
-                    endPoint.z += increment.z;
-                    drawSegmentTo(endPoint);
-                }
-            }
-        }
-    }
-    drawSegmentTo(point);
 }
 
 void StrokeHandler::drawSegmentTo(const Point& point) {
@@ -122,6 +91,17 @@ void StrokeHandler::drawSegmentTo(const Point& point) {
     this->stroke->addPoint(this->hasPressure ? point : Point(point.x, point.y));
     this->viewPool->dispatch(xoj::view::StrokeToolView::ADD_POINT_REQUEST, this->stroke->getPointVector().back());
     return;
+}
+
+auto StrokeHandler::getPointCount() const -> size_t { return stroke->getPointCount(); }
+auto StrokeHandler::getPoint(size_t index) const -> Point { return stroke->getPoint(index); }
+auto StrokeHandler::getWidth() const -> double { return stroke->getWidth(); }
+void StrokeHandler::setLastWidth(double width) { stroke->setLastPressure(width); }
+void StrokeHandler::setSecondToLastWidth(double width) { stroke->setSecondToLastPressure(width); }
+
+void StrokeHandler::thickenFirstPoint(double width) {
+    this->stroke->setLastPressure(width);
+    this->viewPool->dispatch(xoj::view::StrokeToolView::THICKEN_FIRST_POINT_REQUEST, width);
 }
 
 void StrokeHandler::onSequenceCancelEvent() {
@@ -151,8 +131,7 @@ void StrokeHandler::finalizeStroke(double pressure) {
         if (this->hasPressure) {
             // Pressure inference provides a pressure value to the last event. Most devices set this value to 0.
             const double newPressure = std::max(pt.z, pressure * this->stroke->getWidth());
-            this->stroke->setLastPressure(newPressure);
-            this->viewPool->dispatch(xoj::view::StrokeToolView::THICKEN_FIRST_POINT_REQUEST, newPressure);
+            thickenFirstPoint(newPressure);
         }
         stroke->addPoint(pt);
     }
@@ -268,7 +247,7 @@ void StrokeHandler::onButtonPressEvent(const PositionInputData& pos, double zoom
     const double width = this->hasPressure ? pos.pressure * stroke->getWidth() : Point::NO_PRESSURE;
     stroke->addPoint(Point(this->buttonDownPoint.x, this->buttonDownPoint.y, width));
 
-    stabilizer->initialize(this, zoom, pos);
+    stabilizer->initialize(this, zoom, toStabilizer(pos));
 }
 
 void StrokeHandler::onButtonDoublePressEvent(const PositionInputData&, double) {

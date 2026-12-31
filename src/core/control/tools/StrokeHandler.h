@@ -19,6 +19,7 @@
 #include "model/Point.h"    // for Point
 
 #include "InputHandler.h"            // for InputHandler
+#include "StrokeBuilder.h"           // for StrokeBuilder
 #include "SnapToGridInputHandler.h"  // for SnapToGridInputHandler
 
 class Control;
@@ -39,7 +40,6 @@ class StrokeToolView;
 
 namespace StrokeStabilizer {
 class Base;
-class Active;
 }  // namespace StrokeStabilizer
 
 /**
@@ -51,7 +51,7 @@ class Active;
  * surface. The surface is used to mask the stroke
  * when drawing it to the XojPageView
  */
-class StrokeHandler: public InputHandler {
+class StrokeHandler: public InputHandler, public StrokeBuilder {
 public:
     StrokeHandler(Control* control, const PageRef& page);
     ~StrokeHandler() override;
@@ -64,25 +64,19 @@ public:
     bool onKeyPressEvent(const KeyEvent& event) override;
     bool onKeyReleaseEvent(const KeyEvent& event) override;
 
-    /**
-     * @brief Add a straight line to the stroke (if the movement is valid).
-     * The line may be subdivided into smaller segments if the pressure variation is too big.
-     * @param point The endpoint of the added line
-     */
-    void paintTo(Point point);
+    void drawSegmentTo(const Point& point) override;
+    size_t getPointCount() const override;
+    Point getPoint(size_t index) const override;
+    double getWidth() const override;
+    void setLastWidth(double width) override;
+    void setSecondToLastWidth(double width) override;
+    void thickenFirstPoint(double width) override;
 
     auto createView(xoj::view::Repaintable* parent) const -> std::unique_ptr<xoj::view::OverlayView> override;
 
     const std::shared_ptr<xoj::util::DispatchPool<xoj::view::StrokeToolView>>& getViewPool() const;
 
 protected:
-    /**
-     * @brief Unconditionally add a segment to the stroke.
-     * Warning: it does not set the width properly nor test if the motion is valid. Use paintTo instead.
-     * @param point The endpoint of the added segment
-     */
-    void drawSegmentTo(const Point& point);
-
     void strokeRecognizerDetected(std::unique_ptr<Stroke> recognized, Layer* layer);
 
     /// Finalizes the stroke using the provided pressure as last point
@@ -92,8 +86,6 @@ protected:
     Point buttonDownPoint;  // used for tapSelect and filtering - never snapped to grid.
     SnapToGridInputHandler snappingHandler;
 
-    bool hasPressure;
-
 private:
     /**
      * @brief Pointer to the Stabilizer instance
@@ -101,8 +93,4 @@ private:
     std::unique_ptr<StrokeStabilizer::Base> stabilizer;
 
     std::shared_ptr<xoj::util::DispatchPool<xoj::view::StrokeToolView>> viewPool;
-
-    friend class StrokeStabilizer::Active;
-
-    static constexpr double MAX_WIDTH_VARIATION = 0.3;
 };

@@ -7,9 +7,12 @@
 #include <cstdio>
 #include <filesystem>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "core.h"
+#include "tools.h"
 
 static int failures = 0;
 #define CHECK(condition)                                                        \
@@ -83,7 +86,44 @@ static void line(double x1, double y1, double x2, double y2, int tool = CORE_PEN
     CHECK(core_add_stroke(0, p.data(), 21, 0x3333cc, 1.41, tool, 0) == 0);
 }
 
+/// Draws a shaky line from (0, 0) to (100, 0) and returns how much its height varies and where it ends
+static std::pair<double, double> shaky(int smooth, double amount, int steady) {
+    tools_line_begin(smooth, amount, steady, 1, 2, 0, 0, 1, 0);
+    for (int i = 1; i <= 100; ++i) {
+        const int before = tools_line_count(), changed = tools_line_move(i, i == 100 ? 0 : i % 2 ? 1 : -1, 1, 8 * i);
+        CHECK(changed <= before && changed <= tools_line_count());
+    }
+    tools_line_end();
+    const double* points = tools_line_points();
+    const int count = tools_line_count();
+    double height = 0;
+    for (int i = 1; i < count; ++i) {
+        height += std::abs(points[3 * i + 1] - points[3 * i - 2]);
+        CHECK(points[3 * i + 2] > 1.5 && points[3 * i + 2] < 2.5);
+    }
+    return {height, points[3 * count - 3]};
+}
+
+static void expectSmoothLines() {
+    const auto [drawn, end] = shaky(0, 1, 0);
+    CHECK(drawn > 190 && end == 100);
+    for (const auto& [smooth, amount, steady]:
+         {std::tuple{1, 20., 0}, {2, .5, 0}, {0, 1., 1}, {0, 1., 2}, {1, 20., 1}, {2, .5, 2}}) {
+        const auto [height, last] = shaky(smooth, amount, steady);
+        CHECK(height < .8 * drawn);
+        CHECK(std::abs(last - 100) < .5);
+    }
+    // Without pressure, and a dot
+    tools_line_begin(1, 20, 0, 1, 2, 5, 5, -1, 0);
+    tools_line_move(50, 5, -1, 8);
+    CHECK(tools_line_points()[2] < 0 && tools_line_count() > 1);
+    tools_line_begin(1, 20, 0, 1, 2, 5, 5, .5, 0);
+    tools_line_end();
+    CHECK(tools_line_count() >= 1 && tools_line_points()[0] == 5);
+}
+
 int main(int argc, char** argv) {
+    expectSmoothLines();
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     if (argc < 3) {
         return 2;

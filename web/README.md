@@ -10,12 +10,13 @@ tools, undo, files and PDFs are Xournal++'s own C++ code, built as WebAssembly (
     src/select.ts  frame around a selection
     src/pages.ts   list of small pages, to move and delete them
     src/text.ts    typing, with an invisible text field
+    src/steady.ts  smooth lines; loads wasm/tools.h, a small module that runs here to follow the pen without delay
     src/drafts.ts  unsaved work (IndexedDB)
 
 ## Build
 
     # the core, see ../wasm/README.md; then
-    mkdir -p app/public/core && cp WORKDIR/web/xournalpp-core.* app/public/core/
+    mkdir -p app/public/core && cp WORKDIR/web/xournalpp-* app/public/core/
     cd app && npm ci
     node scripts/samples.mjs [SCAN.pdf]     # samples for the start page
     npm run build
@@ -28,5 +29,5 @@ them, or in a browser that is too old, the start page says so.
 
 ## Missing so far
 
-Pictures, stabilizer, curves, axes, setsquare, compass, search. What a file
+Pictures, curves, axes, setsquare, compass, search. What a file
 contains of these is shown and kept.

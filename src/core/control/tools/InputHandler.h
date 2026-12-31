@@ -15,6 +15,7 @@
 
 #include <gdk/gdk.h>  // for GdkEventKey
 
+#include "control/tools/StrokeBuilder.h"  // for StrokeBuilder
 #include "model/OverlayBase.h"
 #include "model/PageRef.h"  // for PageRef
 
@@ -98,7 +99,7 @@ protected:
      * Smaller movements will be ignored.
      * Expressed in page coordinates
      */
-    static constexpr double PIXEL_MOTION_THRESHOLD = 0.3;
+    static constexpr double PIXEL_MOTION_THRESHOLD = StrokeBuilder::PIXEL_MOTION_THRESHOLD;
 
 protected:
     Control* control;
