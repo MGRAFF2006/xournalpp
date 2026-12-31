@@ -21,6 +21,11 @@ int tools_line_count(void);
 /// x, y and width of each point. Valid until the next call
 const double* tools_line_points(void);
 
+enum { TOOLS_LINE, TOOLS_ARROW, TOOLS_DOUBLE_ARROW, TOOLS_RECTANGLE, TOOLS_ELLIPSE, TOOLS_AXES };
+/// A shape from one place to another as the current line. Lines and arrows snap to multiples of 45°. With equal, a
+/// rectangle is a square and so on. With centered, the first place is its middle, or where the axes cross.
+void tools_shape(int kind, double x1, double y1, double x2, double y2, double width, int equal, int centered);
+
 #ifdef __cplusplus
 }
 #endif

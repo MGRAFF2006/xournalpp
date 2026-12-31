@@ -37,10 +37,11 @@ target_include_directories(core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/shim ${CMAKE_
 target_compile_options(core PUBLIC -Wno-deprecated-declarations "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/shim/std.h")
 
 # What follows the pen without delay, see tools.h
-set(tools tools.cpp ${root}/src/core/control/tools/StrokeBuilder.cpp ${root}/src/core/control/tools/StrokeStabilizer.cpp
-        ${root}/src/core/model/SplineSegment.cpp ${root}/src/core/model/Point.cpp ${root}/src/core/model/MathVect.cpp)
+set(tools tools.cpp ${root}/src/core/control/tools/ShapePoints.cpp ${root}/src/core/control/tools/StrokeBuilder.cpp ${root}/src/core/control/tools/StrokeStabilizer.cpp
+        ${root}/src/core/model/SplineSegment.cpp ${root}/src/core/model/Snapping.cpp)
 
 if (EMSCRIPTEN)
+    list(APPEND tools ${root}/src/core/model/Point.cpp ${root}/src/core/model/MathVect.cpp ${root}/src/util/Range.cpp)
     # One index in Layer.cpp narrows where long has 32 bits
     target_compile_options(core PUBLIC -pthread -fwasm-exceptions -msimd128 -Wno-c++11-narrowing)
     # Everything that core.h declares

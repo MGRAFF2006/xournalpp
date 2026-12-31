@@ -5,8 +5,10 @@
 #include <memory>
 #include <vector>
 
+#include "control/tools/ShapePoints.h"
 #include "control/tools/StrokeBuilder.h"
 #include "control/tools/StrokeStabilizer.h"
+#include "model/Snapping.h"
 
 namespace {
 class Line: public StrokeBuilder {
@@ -75,3 +77,27 @@ int tools_line_end() {
 int tools_line_count() { return static_cast<int>(line.points.size()); }
 
 const double* tools_line_points() { return reinterpret_cast<const double*>(line.points.data()); }
+
+void tools_shape(int kind, double x1, double y1, double x2, double y2, double width, int equal, int centered) {
+    const Point from(x1, y1), to = kind <= TOOLS_DOUBLE_ARROW ? Snapping::snapRotation({x2, y2}, from, .3) : Point(x2, y2);
+    const double w = to.x - from.x, h = to.y - from.y;
+    line = {};
+    switch (kind) {
+        case TOOLS_LINE:
+            line.points = {from, to};
+            break;
+        case TOOLS_ARROW:
+        case TOOLS_DOUBLE_ARROW:
+            line.points = ShapePoints::arrow(from, to, width, kind == TOOLS_DOUBLE_ARROW).first;
+            break;
+        case TOOLS_RECTANGLE:
+            line.points = ShapePoints::rectangle(from, w, h, equal, centered).first;
+            break;
+        case TOOLS_ELLIPSE:
+            line.points = ShapePoints::ellipse(from, w, h, equal, centered).first;
+            break;
+        case TOOLS_AXES:
+            line.points = ShapePoints::axes(from, w, h, equal, centered).first;
+            break;
+    }
+}

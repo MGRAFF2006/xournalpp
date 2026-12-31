@@ -1,6 +1,6 @@
 import { inverse, LIMITS, pointWidth, transformPoint } from './model.ts';
 import type { Matrix, NotePage, Point, Stroke, Tool, ToolSettings } from './model.ts';
-import type { Smoother } from './steady.ts';
+import type { Former } from './form.ts';
 
 const MAX_RASTER_PIXELS = 4_000_000;
 
@@ -78,7 +78,7 @@ export interface ContactHandler { move(spot: Point, event: PointerEvent): void; 
 interface Callbacks {
   onStroke: (stroke: Stroke) => void;
   /** Asked at the start of each stroke. */
-  smoother?: (stroke: Stroke) => Smoother | undefined;
+  former?: (stroke: Stroke) => Former | undefined;
   onGesture?: (active: boolean) => void;
   /** A bound/render failure disables input and discards unfinished ink. Call setEnabled(true) after repair. */
   onError?: (error: Error) => void;
@@ -93,7 +93,7 @@ type Gesture = {
   settings: ToolSettings; page: NotePage;
   /** Drawn with a finger, so a second one turns it into scrolling. */
   finger: boolean;
-} & ({ kind: 'draw'; stroke: Stroke; smoother: Smoother | undefined } | { kind: 'other'; handler: ContactHandler });
+} & ({ kind: 'draw'; stroke: Stroke; former: Former | undefined } | { kind: 'other'; handler: ContactHandler });
 
 export class InkSurface {
   private readonly live: HTMLCanvasElement;
@@ -274,7 +274,7 @@ export class InkSurface {
       else if (settings.tool === 'pen' || settings.tool === 'highlighter') {
         const stroke: Stroke = { id: crypto.randomUUID(), tool: settings.tool, color: settings.color, width: settings.width,
           pressure: settings.tool === 'highlighter' ? false : settings.pressure, points: [point] };
-        this.gesture = { ...base, kind: 'draw', stroke, smoother: this.callbacks.smoother?.(stroke) };
+        this.gesture = { ...base, kind: 'draw', stroke, former: this.callbacks.former?.(stroke) };
         this.clear(this.liveContext); this.mark(stroke.tool === 'highlighter');
         this.paintLive(this.gesture, 0);
       }
@@ -333,7 +333,8 @@ export class InkSurface {
         if (distanceSquared(point, gesture.last) === 0 && point.pressure === gesture.last.pressure) continue;
         if (gesture.kind === 'draw') {
           if (gesture.stroke.points.length >= LIMITS.points) throw new Error('This stroke is too long.');
-          const first = gesture.smoother ? gesture.smoother.add(point) : gesture.stroke.points.push(point) - 1;
+          const first = gesture.former ? gesture.former.add(point) : gesture.stroke.points.push(point) - 1;
+          if (!first) this.clear(this.liveContext);
           for (let i = first; i < gesture.stroke.points.length; i++) this.paintLive(gesture, i);
         } else gesture.handler.move(point, sample);
         gesture.last = point;
@@ -375,7 +376,7 @@ export class InkSurface {
     if (this.live.hasPointerCapture(pointerId)) this.live.releasePointerCapture(pointerId);
     this.callbacks.onGesture?.(false);
     try {
-      if (gesture.kind === 'draw') { gesture.smoother?.end(); this.callbacks.onStroke(gesture.stroke); }
+      if (gesture.kind === 'draw') { gesture.former?.end(); this.callbacks.onStroke(gesture.stroke); }
       else gesture.handler.end(gesture.last, event);
     } catch (error) { this.fail(error); }
   }

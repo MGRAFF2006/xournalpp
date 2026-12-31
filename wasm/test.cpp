@@ -122,8 +122,26 @@ static void expectSmoothLines() {
     CHECK(tools_line_count() >= 1 && tools_line_points()[0] == 5);
 }
 
+static void expectShapes() {
+    const auto place = [](int i) { return std::pair(tools_line_points()[3 * i], tools_line_points()[3 * i + 1]); };
+    const auto last = [&] { return place(tools_line_count() - 1); };
+    tools_shape(TOOLS_LINE, 10, 10, 60, 12, 2, 0, 0);  // almost level
+    CHECK(tools_line_count() == 2 && std::abs(last().second - 10) < 1e-9 && last().first > 59);
+    tools_shape(TOOLS_ARROW, 10, 10, 110, 10, 2, 0, 0);
+    CHECK(tools_line_count() == 6 && last().first == 110 && place(2).first < 100);
+    tools_shape(TOOLS_DOUBLE_ARROW, 10, 10, 110, 10, 2, 0, 0);
+    CHECK(tools_line_count() == 10);
+    tools_shape(TOOLS_RECTANGLE, 10, 10, 60, 30, 2, 1, 0);
+    CHECK(tools_line_count() == 5 && place(2) == std::pair(60., 60.) && last() == place(0));
+    tools_shape(TOOLS_ELLIPSE, 50, 50, 70, 60, 2, 0, 1);
+    CHECK(tools_line_count() > 40 && place(0) == std::pair(70., 50.) && last() == place(0));
+    tools_shape(TOOLS_AXES, 50, 50, 90, 10, 2, 0, 1);
+    CHECK(tools_line_count() == 3 && place(1) == std::pair(50., 50.) && tools_line_points()[2] < 0);
+}
+
 int main(int argc, char** argv) {
     expectSmoothLines();
+    expectShapes();
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     if (argc < 3) {
         return 2;
