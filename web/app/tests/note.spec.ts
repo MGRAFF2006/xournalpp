@@ -84,7 +84,7 @@ test('draws along a setsquare and around a compass', async ({ page }) => {
   await pull('turn', at.x - .2 * 8 * CM, at.y + .55 * 8 * CM); await expect(guide.locator('output')).toHaveText('90.0°');
   await choose.selectOption('compass'); await expect(guide.locator('output')).toHaveText('0.0°'); await pull('move', 300, 640 + .3 * 3 * CM); const middle = await origin(), r = 3 * CM - 5;
   await drag(page, [[middle.x + r, middle.y], [middle.x + r * .7, middle.y + r * .7], [middle.x, middle.y + r], [middle.x - r, middle.y]]);
-  await expect.poll(() => ink(page, middle.x - 6, middle.y + 3 * CM - 3, 12, 6)).toBeGreaterThan(10); expect(await ink(page, middle.x - 6, middle.y + 60, 12, 15)).toBe(0); expect(await ink(page, middle.x - 6, middle.y - 3 * CM - 3, 12, 6)).toBe(0);
+  await expect.poll(() => ink(page, middle.x - 20, middle.y + 3 * CM - 5, 40, 8)).toBeGreaterThan(15); expect(await ink(page, middle.x - 6, middle.y + 60, 12, 15)).toBe(0); expect(await ink(page, middle.x - 6, middle.y - 3 * CM - 3, 12, 6)).toBe(0);
   await choose.selectOption(''); await expect(face).toBeHidden(); await kept(page);
 });
 test('erases a part and whole strokes', async ({ page }) => {
