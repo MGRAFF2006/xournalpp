@@ -334,10 +334,10 @@ class AutosaveWithAttachments: public PageViewTest {
             expectSamePdf(file);
         }
 
-        // The next note has its PDF on disk. The copy of the one before goes away
+        // The next note has another file for it, but it is the same PDF
         open(GET_TESTFILE(u8"packaged_xopp/pdfBackground/old.xopp"), "note.xopp");
         autosave();
-        EXPECT_EQ(count(), 4 + 1);
+        EXPECT_EQ(count(), 4 + 2);
         expectSamePdf(file);
 
         control->deleteLastAutosaveFile();
