@@ -67,7 +67,7 @@ protected:
         return doc;
     }
     std::string save(Document& doc, const fs::path& path, bool forRecovery = false) {
-        SaveHandler saver(forRecovery);
+        SaveHandler saver(forRecovery ? SaveHandler::AUTOSAVE : SaveHandler::NOTE);
         saver.prepareSave(&doc, path);
         saver.saveTo(path);
         saver.updateDocumentInfo(&doc);
@@ -346,6 +346,112 @@ TEST_F(AttachedPdfTest, ExportWithoutThePdfFailsAndKeepsTheOldExport) {
                             PdfExportBackend::DEFAULT);
     EXPECT_NE(content(out), "exported before");
 }
+
+#ifndef _WIN32
+/// Files cannot get larger than this while it lives
+class FullDisk {
+public:
+    explicit FullDisk(rlim_t size): old(std::signal(SIGXFSZ, SIG_IGN)) {
+        getrlimit(RLIMIT_FSIZE, &limit);
+        const rlimit less{size, limit.rlim_max};
+        setrlimit(RLIMIT_FSIZE, &less);
+    }
+    ~FullDisk() {
+        setrlimit(RLIMIT_FSIZE, &limit);
+        std::signal(SIGXFSZ, old);
+    }
+
+private:
+    rlimit limit{};
+    void (*old)(int);
+};
+
+TEST_F(AttachedPdfTest, ExportsAreCompleteOrNotThere) {
+    auto two = annotate(makePdf("two.pdf", 2));
+    const auto pdf = folder / "out.pdf", png = folder / "out.png";
+    const auto exportPdf = [&](PdfExportBackend backend) {
+        ExportHelper::exportPdf(two.get(), pdf, nullptr, nullptr, EXPORT_BACKGROUND_ALL, false, backend);
+    };
+    const auto exportPng = [&]() {
+        ExportHelper::exportImg(two.get(), png, "1", nullptr, 72, -1, -1, EXPORT_BACKGROUND_ALL);
+    };
+    exportPdf(PdfExportBackend::DEFAULT);
+    exportPng();
+    const auto pdfBefore = content(pdf), pngBefore = content(png);
+    const auto count = files();
+    {
+        FullDisk disk(1000);
+        EXPECT_THROW(exportPdf(PdfExportBackend::DEFAULT), std::exception);
+        EXPECT_THROW(exportPdf(PdfExportBackend::CAIRO), std::exception);
+        EXPECT_THROW(exportPng(), std::exception);
+    }
+    EXPECT_EQ(content(pdf), pdfBefore);
+    EXPECT_EQ(content(png), pngBefore);
+    EXPECT_EQ(files(), count);
+    // Pictures do not overwrite the PDF of the note either
+    EXPECT_THROW(ExportHelper::exportImg(two.get(), folder / "two.pdf", "1", nullptr, 72, -1, -1,
+                                         EXPORT_BACKGROUND_ALL),
+                 std::exception);
+}
+
+TEST_F(AttachedPdfTest, RecoveryOnAFullDiskNeverGetsAnotherPdf) {
+    const auto source = makePdf("slides.pdf", 2);
+    auto doc = annotate(source);
+    const auto note = folder / "note.xopp", recovery = folder / "recovery.xopp";
+    ASSERT_EQ(save(*doc, note), "");
+    doc->setFilepath(note);
+    fs::rename(makePdf("newer.pdf", 3), source);
+    const auto emergency = [&](Document& d) {
+        SaveHandler saver(SaveHandler::EMERGENCY);
+        saver.prepareSave(&d, recovery);
+        saver.saveTo(recovery);
+        return saver.getErrorMessage();
+    };
+    {
+        FullDisk disk(1500);
+        EXPECT_EQ(emergency(*doc), "");
+    }
+    EXPECT_EQ(load(recovery), Pages(2, 2));
+
+    // Never saved, so there is no other copy. The notes are saved without
+    doc->setFilepath({});
+    fs::remove(folder / "recovery.xopp.bg.pdf");
+    std::ofstream(folder / "recovery.xopp.bg.pdf") << "of an older crash";
+    const auto before = content(recovery);
+    {
+        FullDisk disk(1500);
+        EXPECT_NE(save(*doc, recovery, true), "") << "an autosave keeps the one before";
+        EXPECT_EQ(content(recovery), before);
+        EXPECT_EQ(emergency(*doc), "");
+    }
+    EXPECT_EQ(load(recovery), Pages(2, 0));
+}
+
+TEST_F(AttachedPdfTest, LinkedFoldersLeadToTheRightPdf) {
+    fs::create_directories(folder / "actual" / "notes");
+    fs::create_directory_symlink(folder / "actual" / "notes", folder / "alias");
+    auto doc = std::make_unique<Document>(&handler);
+    ASSERT_TRUE(doc->readPdf(makePdf("two.pdf", 2), true, false));
+    fs::rename(makePdf("wrong.pdf", 3), folder / "actual" / "two.pdf");
+    EXPECT_EQ(save(*doc, folder / "alias" / "note.xopp"), "");
+    EXPECT_EQ(load(folder / "alias" / "note.xopp"), Pages(2, 2));
+    EXPECT_EQ(load(folder / "actual" / "notes" / "note.xopp"), Pages(2, 2));
+}
+
+TEST_F(AttachedPdfTest, AFolderThatIsClosedIsAnError) {
+    auto two = annotate(makePdf("two.pdf", 2));
+    fs::create_directories(folder / "closed");
+    const auto note = folder / "closed" / "note.xopp";
+    ASSERT_EQ(save(*two, note), "");
+    fs::permissions(folder / "closed", fs::perms::none);
+    if (!std::ifstream(note)) {  // root may do anything
+        EXPECT_NE(save(*two, note), "");
+        EXPECT_NE(save(*two, note, true), "");
+    }
+    fs::permissions(folder / "closed", fs::perms::owner_all);
+    EXPECT_EQ(load(note), Pages(2, 2));
+}
+#endif
 
 TEST_F(AttachedPdfTest, RecoveryNeverTakesThePdfOfAnotherNote) {
     // From a package, so the PDF is in no file of its own

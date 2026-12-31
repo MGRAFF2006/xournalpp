@@ -482,8 +482,12 @@ auto Util::ensureFolderExists(const fs::path& p) -> fs::path {
 auto Util::normalizeAssetPath(const fs::path& asset, const fs::path& base, PathStorageMode mode) -> std::u8string {
     try {
         if (mode == PathStorageMode::AS_RELATIVE_PATH) {
-            fs::path basenormal = base.empty() ? fs::current_path() : fs::absolute(base).lexically_normal();
-            return fs::absolute(asset).lexically_proximate(basenormal).lexically_normal().generic_u8string();
+            // The way back from a linked folder starts at the real one
+            const auto real = [](const fs::path& folder) { return fs::weakly_canonical(fs::absolute(folder)); };
+            const fs::path file = fs::absolute(asset).lexically_normal();
+            return (real(file.parent_path()) / file.filename())
+                    .lexically_proximate(real(base.empty() ? fs::current_path() : base))
+                    .generic_u8string();
         } else {
             xoj_assert(mode == PathStorageMode::AS_ABSOLUTE_PATH);
             return fs::absolute(asset).lexically_normal().generic_u8string();
@@ -511,8 +515,12 @@ auto Util::isChildOrEquivalent(fs::path const& path, fs::path const& base) -> bo
 }
 
 fs::path Util::resolveLinks(fs::path path) {
-    for (int i = 0; i < 40 && fs::is_symlink(fs::symlink_status(path)); ++i) {
-        const auto next = fs::read_symlink(path);
+    std::error_code failed;  // Then the path stays as it is, and using it tells what is wrong
+    for (int i = 0; i < 40 && fs::is_symlink(fs::symlink_status(path, failed)); ++i) {
+        const auto next = fs::read_symlink(path, failed);
+        if (failed) {
+            break;
+        }
         path = next.is_absolute() ? next : path.parent_path() / next;
     }
     return path;

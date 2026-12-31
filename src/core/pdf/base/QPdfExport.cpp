@@ -2,10 +2,12 @@
 
 #ifdef ENABLE_QPDF
 
+#include <fstream>
 #include <algorithm>
 #include <sstream>  // for ostringstream
 #include <vector>   // for vector
 
+#include <qpdf/Buffer.hh>
 #include <qpdf/DLL.h>
 #if QPDF_MAJOR_VERSION == 11
 #define POINTERHOLDER_TRANSITION 4  // Only used for QPDF 11
@@ -172,8 +174,17 @@ bool QPdfExport::overlayAndSave(const fs::path& saveDestination, std::stringstre
         replaceKey("/Producer", (std::string(PROJECT_STRING) + " + QPDF " + QPDF_VERSION));
         replaceKey("/ModDate", createPDFDateStringForNow());
 
-        QPDFWriter writer(background, char_cast(saveDestination.u8string().data()));  // is UTF8 ok?
+        // QPDF does not notice if the disk is full, so the file is written here
+        QPDFWriter writer(background);
+        writer.setOutputMemory();
         writer.write();
+        const auto result = writer.getBufferSharedPointer();
+        std::ofstream out(saveDestination, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(result->getBuffer()), static_cast<std::streamsize>(result->getSize()));
+        out.close();
+        if (!out) {
+            throw std::runtime_error(_("The file is incomplete. Is the disk full?"));
+        }
     } catch (const std::exception& e) {
         this->lastError = _("Error with overlay or final export:");
         this->lastError += std::string("\n") + e.what();

@@ -47,5 +47,5 @@ private:
     UndoRedoHandler::Position position;
     size_t takenBefore;  ///< See XournalView::getTakenCount()
     fs::path target;
-    SaveHandler handler{/*forRecovery=*/true};  ///< Removes what it wrote, unless that was committed
+    SaveHandler handler{SaveHandler::AUTOSAVE};  ///< Removes what it wrote, unless that was committed
 };

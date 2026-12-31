@@ -152,6 +152,7 @@ public:
      * Cairo context
      */
     cairo_t* cr = nullptr;
+    fs::path written;  ///< The file for the present page, until it takes its place
 
     /**
      * The last error message to show to the user

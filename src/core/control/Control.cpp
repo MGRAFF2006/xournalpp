@@ -1753,9 +1753,10 @@ bool Control::openPdfFile(fs::path filepath, bool attachToDocument, int scrollTo
 }
 
 bool Control::openPngFile(fs::path filepath, bool attachToDocument, int scrollToPage) {
-    fs::path imagePath(filepath);
+    const fs::path imagePath = std::move(filepath);
     this->getCursor()->setCursorBusy(true);
-    this->replaceDocument(createNewDocument(this, std::move(filepath), std::nullopt), -1);
+    // The new note has no file yet. Saving must not replace the picture
+    this->replaceDocument(createNewDocument(this, fs::path(), std::nullopt), -1);
 
     // Put a png file directly in the page
     this->doc->lock();
@@ -1806,7 +1807,8 @@ bool Control::openXoptFile(fs::path filepath) {
         return false;
     }
 
-    this->replaceDocument(createNewDocument(this, std::move(filepath), model), -1);
+    // The new note has no file yet. Saving must not replace the template
+    this->replaceDocument(createNewDocument(this, fs::path(), model), -1);
     return true;
 }
 
@@ -2220,11 +2222,27 @@ void Control::saveImpl(bool saveAs, std::function<void(bool)> callback) {
     fs::path filepath = this->doc->getFilepath();
     this->doc->unlock_shared();
 
-    auto doSave = [ctrl = this, cb = std::move(callback)]() {
+    auto doSave = [ctrl = this, cb = std::move(callback)](std::optional<fs::path> newPath) mutable {
         // clear selection before saving
         ctrl->clearSelectionEndText();
 
-        auto* job = new SaveJob(ctrl, std::move(cb));
+        auto done = std::move(cb);
+        if (newPath) {
+            ctrl->doc->lock();
+            const auto before = ctrl->doc->getFilepath();
+            ctrl->doc->setFilepath(std::move(*newPath));
+            ctrl->doc->unlock();
+            done = [ctrl, before, cb = std::move(done)](bool saved) {
+                if (!saved) {
+                    // The note still belongs to its old file
+                    ctrl->doc->lock();
+                    ctrl->doc->setFilepath(before);
+                    ctrl->doc->unlock();
+                }
+                cb(saved);
+            };
+        }
+        auto* job = new SaveJob(ctrl, std::move(done));
         ctrl->scheduler->addJob(job, JOB_PRIORITY_URGENT);
         job->unref();
     };
@@ -2235,17 +2253,14 @@ void Control::saveImpl(bool saveAs, std::function<void(bool)> callback) {
         suggestedPath /= this->doc->createSaveFilename(Document::XOPP, this->settings->getDefaultSaveName());
         this->doc->unlock_shared();
         xoj::SaveExportDialog::showSaveFileDialog(getGtkWindow(), settings, std::move(suggestedPath),
-                                                  [doSave = std::move(doSave), ctrl = this](std::optional<fs::path> p) {
+                                                  [doSave = std::move(doSave), ctrl = this](std::optional<fs::path> p) mutable {
                                                       if (p && !p->empty()) {
                                                           ctrl->settings->setLastSavePath(p->parent_path());
-                                                          ctrl->doc->lock();
-                                                          ctrl->doc->setFilepath(std::move(p.value()));
-                                                          ctrl->doc->unlock();
-                                                          doSave();
+                                                          doSave(std::move(p));
                                                       }
                                                   });
     } else {
-        doSave();
+        doSave(std::nullopt);
     }
 }
 

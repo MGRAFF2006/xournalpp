@@ -48,7 +48,7 @@
 static constexpr auto& TAG_NAMES = xoj::xml_tags::NAMES;
 using TagType = xoj::xml_tags::Type;
 
-SaveHandler::SaveHandler(bool forRecovery): forRecovery(forRecovery) {
+SaveHandler::SaveHandler(Purpose purpose): purpose(purpose) {
     this->firstPdfPageVisited = false;
     this->attachBgId = 1;
 }
@@ -58,9 +58,9 @@ SaveHandler::~SaveHandler() = default;
 void SaveHandler::prepareSave(const Document* doc, const fs::path& path) {
     // What lies beside the note belongs beside the real file
     this->target = Util::resolveLinks(path);
-    this->changedByOthers = !forRecovery && doc->isChangedByOthers(target);
+    this->changedByOthers = purpose == NOTE && doc->isChangedByOthers(target);
     this->keptVersion.reset();
-    this->recoveredFrom = forRecovery && !doc->getFilepath().empty() ?
+    this->recoveredFrom = purpose != NOTE && !doc->getFilepath().empty() ?
                                   Util::resolveLinks(doc->getFilepath()) += ".bg.pdf" :
                                   fs::path();
     if (this->root) {
@@ -369,7 +369,8 @@ bool SaveHandler::stagePdf(const Document& doc, const fs::path& filepath) {
         if (!content) {
             // The PDF is missing. One that lies there belongs to another note, unless it is this one and is damaged
             std::error_code ignored;
-            if (fs::is_regular_file(present) && !fs::equivalent(filepath, doc.getPdfFilepath(), ignored)) {
+            if (fs::is_symlink(present) ||
+                (fs::is_regular_file(present) && !fs::equivalent(filepath, doc.getPdfFilepath(), ignored))) {
                 files.setAside(filepath);
             }
             return true;
@@ -378,7 +379,7 @@ bool SaveHandler::stagePdf(const Document& doc, const fs::path& filepath) {
             return true;
         }
         // Another PDF beside a note is never lost, no matter how it came there
-        const auto written = files.add(filepath, /*keepOld=*/!forRecovery);
+        const auto written = files.add(filepath, /*keepOld=*/purpose == NOTE);
         if (!recoveredFrom.empty() && hasContent(recoveredFrom, *content)) {
             // The PDF of the note is the same. It is never written into, so one file can have both names
             std::error_code failed;
@@ -395,11 +396,20 @@ bool SaveHandler::stagePdf(const Document& doc, const fs::path& filepath) {
                                        std::make_error_code(std::errc::io_error));
         }
     } catch (const fs::filesystem_error& e) {
-        if (forRecovery) {
-            // The notes are more important
+        if (purpose != NOTE) {
             files.discard();
             attachments.clear();
-            return false;
+            if (!recoveredFrom.empty() && hasContent(recoveredFrom, *content)) {
+                return false;  // The note's own one does it as well
+            }
+            if (purpose == EMERGENCY) {
+                // Better the notes without their PDF than nothing. It counts as missing, and no old one is taken for it
+                std::error_code failed;
+                if (fs::exists(fs::symlink_status(filepath, failed))) {
+                    files.setAside(filepath);
+                }
+                return true;
+            }
         }
         addError(FS(_F("Could not write background \"{1}\", {2}") % filepath.u8string() % e.what()));
     }
@@ -430,15 +440,18 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
         if (!firstPdfPageVisited) {
             firstPdfPageVisited = true;
 
-            // For recovery, the path has to do if the PDF is missing or cannot be written
-            if (doc->isAttachPdf() && (!forRecovery || doc->getPdfDocument().getContent()) &&
-                stagePdf(*doc, fs::path(target) += ".bg.pdf")) {
+            // For recovery, the path has to do if the PDF is missing
+            const bool isMissing = !doc->getPdfDocument().getContent();
+            const bool attach = doc->isAttachPdf() && (purpose == NOTE || !isMissing);
+            const bool isAttached = attach && stagePdf(*doc, fs::path(target) += ".bg.pdf");
+            const fs::path pdf = attach && !isAttached ? recoveredFrom : doc->getPdfFilepath();
+            if (isAttached) {
                 background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ATTACH]);
                 background->setAttrib(xoj::xml_attrs::FILENAME_STR, "bg.pdf");
             } else {
                 // "absolute" just means path. For backward compatibility, it is hard to change the word
                 background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ABSOLUTE]);
-                auto normalizedPath = Util::normalizeAssetPath(doc->getPdfFilepath(), target.parent_path(),
+                auto normalizedPath = Util::normalizeAssetPath(pdf, target.parent_path(),
                                                                doc->getPathStorageMode());
                 background->setAttrib(xoj::xml_attrs::FILENAME_STR, normalizedPath.c_str());
             }
@@ -596,7 +609,7 @@ void SaveHandler::writeImages(const fs::path& filepath) {
 }
 
 void SaveHandler::updateDocumentInfo(Document* doc) {
-    if (!forRecovery && errorMessage.empty()) {
+    if (purpose == NOTE && errorMessage.empty()) {
         doc->setKnownContent(target, Util::contentHash(target));
     }
     for (auto& info: backgroundImages) {

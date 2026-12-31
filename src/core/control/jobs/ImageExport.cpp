@@ -14,6 +14,7 @@
 #include "model/PageType.h"              // for PageType
 #include "model/XojPage.h"               // for XojPage
 #include "pdf/base/XojPdfPage.h"         // for XojPdfPageSPtr, XojPdfPage
+#include "util/FileReplacement.h"  // for FileReplacement
 #include "util/StringUtils.h"            // for char_cast
 #include "util/Util.h"                   // for DPI_NORMALIZATION_FACTOR
 #include "util/i18n.h"                   // for _
@@ -102,7 +103,7 @@ auto ImageExport::createSurface(double width, double height, size_t id, double z
             return zoomRatio;
         case EXPORT_GRAPHICS_SVG:
             this->surface =
-                    cairo_svg_surface_create(char_cast(getFilenameWithNumber(id).u8string().c_str()), width, height);
+                    cairo_svg_surface_create(char_cast(this->written.u8string().c_str()), width, height);
             cairo_svg_surface_restrict_to_version(this->surface, CAIRO_SVG_VERSION_1_2);
             this->cr = cairo_create(this->surface);
             break;
@@ -120,8 +121,10 @@ auto ImageExport::freeSurface(size_t id) -> bool {
 
     cairo_status_t status = CAIRO_STATUS_SUCCESS;
     if (format == EXPORT_GRAPHICS_PNG) {
-        auto filepath = getFilenameWithNumber(id);
-        status = cairo_surface_write_to_png(surface, char_cast(filepath.u8string().c_str()));
+        status = cairo_surface_write_to_png(surface, char_cast(this->written.u8string().c_str()));
+    } else {
+        cairo_surface_finish(surface);
+        status = cairo_surface_status(surface);
     }
     cairo_surface_destroy(surface);
 
@@ -163,6 +166,20 @@ void ImageExport::exportImagePage(size_t pageId, size_t id, double zoomRatio, Ex
         page->showOnlyLayers(*layerRange);
     }
 
+    // Written aside, so that an old file stays if anything fails
+    FileReplacement output;
+    const auto target = getFilenameWithNumber(id);
+    try {
+        if (doc->isInUse(target)) {
+            this->lastError = _("Do not overwrite the note or its background PDF!");
+            return;
+        }
+        this->written = output.add(target);
+    } catch (const fs::filesystem_error& e) {
+        this->lastError = e.what();
+        return;
+    }
+
     zoomRatio = createSurface(page->getWidth(), page->getHeight(), id, zoomRatio);
 
     cairo_status_t state = cairo_surface_status(this->surface);
@@ -171,6 +188,7 @@ void ImageExport::exportImagePage(size_t pageId, size_t id, double zoomRatio, Ex
         return;
     }
 
+    bool isComplete = true;
     if (page->getBackgroundType().isPdfPage() && (exportBackground != EXPORT_BACKGROUND_NONE)) {
         // Handle the pdf page separately, to call renderForPrinting for better quality.
         auto pgNo = page->getPdfPageNr();
@@ -178,6 +196,7 @@ void ImageExport::exportImagePage(size_t pageId, size_t id, double zoomRatio, Ex
         if (!popplerPage) {
             this->lastError = _("Error while exporting the pdf background: I cannot find the pdf page number ");
             this->lastError += std::to_string(pgNo);
+            isComplete = false;
         } else if (format == EXPORT_GRAPHICS_PNG) {
             popplerPage->render(cr);
         } else {
@@ -198,6 +217,13 @@ void ImageExport::exportImagePage(size_t pageId, size_t id, double zoomRatio, Ex
         // could not create this file...
         this->lastError = _("Error save image #2");
         return;
+    }
+    if (isComplete) {
+        try {
+            output.commit();
+        } catch (const fs::filesystem_error& e) {
+            this->lastError = e.what();
+        }
     }
 }
 

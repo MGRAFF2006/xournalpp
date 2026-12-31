@@ -37,8 +37,9 @@ class Stroke;
 
 class SaveHandler {
 public:
-    /// forRecovery: the saved file only matters after a crash, so it may refer to files elsewhere
-    explicit SaveHandler(bool forRecovery = false);
+    /// EMERGENCY saves the notes even if their PDF cannot be saved with them
+    enum Purpose { NOTE, AUTOSAVE, EMERGENCY };
+    explicit SaveHandler(Purpose purpose = NOTE);
     virtual ~SaveHandler();
 
 public:
@@ -81,6 +82,7 @@ protected:
     virtual void visitStrokeExtended(XmlPointNode* stroke, const Stroke* s);
 
     void addError(std::string message);
+    /// Returns false if the note has to refer to the PDF elsewhere, see recoveredFrom
     bool stagePdf(const Document& doc, const fs::path& filepath);
     void writeImages(const fs::path& filepath);
     virtual void writeHeader();
@@ -105,7 +107,7 @@ protected:
     };
     std::vector<ImageInfo> backgroundImages{};
     std::vector<fs::path> attachments;
-    bool forRecovery;
+    Purpose purpose;
     fs::path target;           ///< The real file
     bool changedByOthers = false;
     std::optional<fs::path> keptVersion;

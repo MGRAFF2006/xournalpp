@@ -188,6 +188,10 @@ auto loadDocumentOrExit(const fs::path& filename, ExportBackgroundType exportBac
  */
 auto exportImg(fs::path infile, fs::path outfile, const char* range, const char* layerRange, int pngDpi, int pngWidth,
                int pngHeight, ExportBackgroundType exportBackground) -> int {
+    if (std::error_code ignored; fs::equivalent(infile, outfile, ignored)) {
+        std::cerr << _("The input file cannot be the output file as well.") << std::endl;
+        std::exit(-3);
+    }
     auto doc = loadDocumentOrExit(infile, exportBackground);
 
     try {
@@ -209,6 +213,10 @@ auto exportImg(fs::path infile, fs::path outfile, const char* range, const char*
  * Calls std::exit(-2) on failure reading the input file and std::exit(-3) on save failure
  */
 auto saveDoc(fs::path infile, fs::path outfile) -> int {
+    if (std::error_code ignored; fs::equivalent(infile, outfile, ignored)) {
+        std::cerr << _("The input file cannot be the output file as well.") << std::endl;
+        std::exit(-3);
+    }
     SaveHandler saver;
     auto handler = std::make_unique<DocumentHandler>();
     auto newDoc = std::make_unique<Document>(handler.get());
@@ -251,6 +259,10 @@ auto saveDoc(fs::path infile, fs::path outfile) -> int {
  */
 auto exportPdf(fs::path infile, fs::path outfile, const char* range, const char* layerRange,
                ExportBackgroundType exportBackground, bool progressiveMode, PdfExportBackend backend) -> int {
+    if (std::error_code ignored; fs::equivalent(infile, outfile, ignored)) {
+        std::cerr << _("The input file cannot be the output file as well.") << std::endl;
+        std::exit(-3);
+    }
     auto doc = loadDocumentOrExit(infile, exportBackground);
 
     try {

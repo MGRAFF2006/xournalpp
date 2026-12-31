@@ -34,7 +34,10 @@ void CustomExportJob::exportGraphics() {
         imgExport.setQualityParameter(parameters->qualityParameter);
     }
     imgExport.exportGraphics(control->getProgressListener());  // Will lock the doc's mutex for each page
-    errorMsg = imgExport.getLastErrorMsg();
+    lastError = imgExport.getLastErrorMsg();
+    if (!lastError.empty()) {
+        callAfterRun();
+    }
 }
 
 void CustomExportJob::run() {
