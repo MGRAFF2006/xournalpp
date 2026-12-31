@@ -69,6 +69,24 @@ test('draws a curve through places and takes the last one back', async ({ page }
   // Another tool finishes an open one
   await drag(page, [[260, 580], [260, 580]]); await drag(page, [[340, 580], [340, 580]]); await tool(page, 'Pen'); await expect.poll(() => ink(page, 280, 577, 40, 6)).toBeGreaterThan(20);
 });
+test('draws along a setsquare and around a compass', async ({ page }) => {
+  await open(page); const guide = page.locator('.guide'), choose = page.locator('[data-part=guide]'), CM = 28.34;
+  /** Its origin in page units */
+  const origin = () => guide.evaluate((box: HTMLElement) => { const leaf = box.closest<HTMLElement>('.leaf')!, zoom = leaf.getBoundingClientRect().width / parseFloat(leaf.style.getPropertyValue('--width')); return { x: parseFloat(box.style.left) / zoom, y: parseFloat(box.style.top) / zoom }; });
+  /** Drags a handle to a place of the page */
+  const pull = async (name: string, x: number, y: number) => { const grip = (await guide.locator(`[data-grip=${name}]`).boundingBox())!, leaf = (await page.locator('.leaf').first().boundingBox())!, zoom = await page.locator('.leaf').first().evaluate((e: HTMLElement) => e.getBoundingClientRect().width / parseFloat(e.style.getPropertyValue('--width'))); await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2); await page.mouse.down(); await page.mouse.move(leaf.x + x * zoom, leaf.y + y * zoom, { steps: 5 }); await page.mouse.up(); };
+  await choose.selectOption('setsquare'); await expect(guide).toBeVisible(); await expect.poll(() => guide.locator('canvas').evaluate((c: HTMLCanvasElement) => c.width)).toBeGreaterThan(300);
+  // Below everything on the page, then a shaky line along its long side
+  await pull('move', 297, 560 + .3 * 8 * CM); const at = await origin(); expect(Math.abs(at.y - 560)).toBeLessThan(3);
+  await drag(page, [[at.x - 120, at.y + 4], [at.x - 60, at.y + 9], [at.x, at.y - 5], [at.x + 120, at.y + 8]]);
+  await expect.poll(() => ink(page, at.x - 110, at.y - 2, 220, 4)).toBeGreaterThan(100); expect(await ink(page, at.x - 110, at.y + 3, 220, 10)).toBe(0); await page.getByRole('button', { name: 'Undo' }).click();
+  // Turned by a right angle
+  await pull('turn', at.x - .2 * 8 * CM, at.y + .55 * 8 * CM); await expect(guide.locator('output')).toHaveText('90.0°');
+  await choose.selectOption('compass'); await expect(guide.locator('output')).toHaveText('0.0°'); await pull('move', 300, 640 + .3 * 3 * CM); const middle = await origin(), r = 3 * CM - 5;
+  await drag(page, [[middle.x + r, middle.y], [middle.x + r * .7, middle.y + r * .7], [middle.x, middle.y + r], [middle.x - r, middle.y]]);
+  await expect.poll(() => ink(page, middle.x - 6, middle.y + 3 * CM - 3, 12, 6)).toBeGreaterThan(10); expect(await ink(page, middle.x - 6, middle.y + 60, 12, 15)).toBe(0); expect(await ink(page, middle.x - 6, middle.y - 3 * CM - 3, 12, 6)).toBe(0);
+  await choose.selectOption(''); await expect(guide).toBeHidden(); await kept(page);
+});
 test('erases a part and whole strokes', async ({ page }) => {
   await open(page); await drag(page, [[110, 590], [390, 590]]); await expect.poll(() => ink(page, 230, 570, 40, 40)).toBeGreaterThan(20);
   await tool(page, 'Eraser'); await drag(page, [[250, 575], [250, 605]]);

@@ -18,6 +18,7 @@
 #include "util/safe_casts.h"  // for floor_cast
 #include "view/overlays/BaseStrokeToolView.h"
 
+#include "GeometryToolFace.h"
 #include "GeometryToolView.h"
 
 class Stroke;
@@ -54,52 +55,11 @@ private:
     void drawGeometryTool(cairo_t* cr) const override;
     void drawDisplays(cairo_t* cr) const override;
 
-    double height = Compass::INITIAL_HEIGHT;
     double rotation = 0.;
     cairo_matrix_t matrix{CM, 0., 0., CM, 0., 0.};
-
-    /**
-     * @brief the distance of the circle containing the rotation angle display from the center
-     * of the compass
-     */
-    double circlePos = 2.;
-
-    /**
-     * @brief the distance of the angular captions (written numbers) for certain angles
-     */
-    double angularCaptionPos = .9;
-
-    /**
-     * @brief the index of the last horizontal mark to be drawn
-     */
-    int maxHmark = floor_cast<int>(10. * Compass::INITIAL_HEIGHT);
-
-    /**
-     * @brief after how many degrees should a new small angular mark be drawn
-     */
-    int angularOffset = 1;
-
-    /**
-     * @brief after how many degrees should a new big angular mark be drawn and a number be added
-     */
-    int angularCaptionOffset = 30;
-
-    /**
-     * @brief should the numbers along the measuring marks be drawn
-     */
-    bool drawRadialCaption = true;
-
-    /**
-     * @brief should the display of the rotation be drawn
-     */
-    bool drawRotationDisplay = true;
-
-    void drawHorizontalMarks(cairo_t* cr) const;
-    void drawAngularMarks(cairo_t* cr) const;
-    void drawOutline(cairo_t* cr) const;
-    void drawRotation(cairo_t* cr) const;
+    CompassFace face{Compass::INITIAL_HEIGHT};
 
 public:
-    static constexpr double LINE_WIDTH_IN_CM = .02;
+    static constexpr double LINE_WIDTH_IN_CM = GeometryToolFace::LINE_WIDTH_IN_CM;
 };
 };  // namespace xoj::view

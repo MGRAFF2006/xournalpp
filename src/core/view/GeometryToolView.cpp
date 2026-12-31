@@ -53,18 +53,6 @@ auto GeometryToolView::createMask(cairo_t* targetCr) const -> Mask {
 
 void GeometryToolView::on(ResetMaskRequest) { mask.reset(); }
 
-void GeometryToolView::showTextCenteredAndRotated(cairo_t* cr, const std::string& text, double angle) const {
-    xoj::util::CairoSaveGuard saveGuard(cr);
-    cairo_text_extents_t te;
-    cairo_text_extents(cr, text.c_str(), &te);
-    const double dx = te.x_bearing + te.width / 2.0;
-    const double dy = te.y_bearing + te.height / 2.0;
-
-    cairo_rotate(cr, rad(angle));
-    cairo_rel_move_to(cr, -dx, -dy);
-    cairo_text_path(cr, text.c_str());
-}
-
 void GeometryToolView::zoomChanged() {
     // If zooming in, the mask needs redrawing. Otherwise it gets blurry.
     mask.reset();

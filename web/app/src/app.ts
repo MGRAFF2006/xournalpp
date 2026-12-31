@@ -4,9 +4,11 @@ import { Curve } from './curve.ts';
 import { listDrafts, loadDraft, removeDraft, storeDraft } from './drafts.ts';
 import { drawStroke, InkSurface } from './ink.ts';
 import type { ContactHandler } from './ink.ts';
+import { Guide } from './guide.ts';
+import type { Kind } from './guide.ts';
 import { pointWidth } from './model.ts';
 import type { Stroke, Tool } from './model.ts';
-import { LINES, loadTools, shaper, SHAPES, smoother } from './form.ts';
+import { guided, LINES, loadTools, shaper, SHAPES, smoother } from './form.ts';
 import type { Lines, Shape } from './form.ts';
 import type { Page, Selection, Status } from './protocol.ts';
 import { SelectionBox } from './select.ts';
@@ -58,7 +60,7 @@ async function ask<T>(work: (core: CoreClient) => Promise<T>): Promise<T | undef
 
 const ink = new InkSurface(live, {
   onStroke: stroke => wrote(stroke),
-  former: stroke => tool === 'shape' ? shaper(stroke, choices.form) : smoother(stroke, choices.lines, zoom()),
+  former: stroke => tool === 'shape' ? shaper(stroke, choices.form) : (guide.place && guided(stroke, guide.place)) ?? smoother(stroke, choices.lines, zoom()),
   onContact: (kind, spot, event) => contact(kind, spot, event),
   onTap: (_, event) => { const page = strip.at(event.clientX, event.clientY); if (page === undefined) return; activate(page); void tap(placeAt(event.clientX, event.clientY)); },
   onGesture: active => { gesture = active; if (!active) queueMicrotask(() => { if (gesture) return; const next = afterGesture; afterGesture = undefined; next?.(); follow(); }); },
@@ -116,6 +118,7 @@ function write(from: Spot): ContactHandler {
   return { move: spot => { if (inside) void typing.point(spot, true); }, end: spot => { if (inside) typing.focus(); else startText(page, spot); }, cancel: () => {} };
 }
 const startText = (page: number, spot: Spot) => { const { color, size, follow, around } = choices.text; typing.begin(page, spot, { color: number(color), size, follow, around }); };
+const guide = new Guide(stage, { picture: (...args) => ask(core => core.run('guide', ...args)), spot: (x, y) => placeAt(x, y), zoom: () => zoom(), busy: () => gesture });
 const curve = new Curve({
   overlay: draw => ink.overlay(draw), zoom: () => zoom(), looks: () => choices.shape, changed: () => controls(),
   finish: (page, spots) => put(page, { id: crypto.randomUUID(), tool: 'pen', ...choices.shape, pressure: false, points: spots.map(spot => ({ ...spot, pressure: 1, time: 0 })) }),
@@ -191,7 +194,7 @@ function fitAbove() {
   if (!size) return;
   if (gesture) { afterGesture ??= () => fitAbove(); return; }
   const now = zoom(); ink.setPage({ index: open!.page, ...size, userUnit: 1, strokes: [] }, [now, 0, 0, now, 0, 0], size.width * now, size.height * now, devicePixelRatio || 1);
-  typing.setZoom(now); if (curve.active) curve.draw(); if (chosen) frame.show(chosen.area, now, chosen.onlyInk, chosen.onlyInk);
+  typing.setZoom(now); guide.show(); if (curve.active) curve.draw(); if (chosen) frame.show(chosen.area, now, chosen.onlyInk, chosen.onlyInk);
 }
 /** Remembers what is at a place of the window. The function it returns scrolls that to another place. */
 function hold(x: number, y: number): ((x: number, y: number) => void) | undefined {
@@ -244,6 +247,10 @@ scroll.addEventListener('wheel', event => {
 // Safari zooms the whole page with gestures of its own
 for (const type of ['gesturestart', 'gesturechange']) document.addEventListener(type, event => event.preventDefault());
 
+// Fingers on a setsquare or compass move that and nothing else
+scroll.addEventListener('pointerdown', event => { if (event.pointerType === 'touch' && guide.finger(event)) { event.stopImmediatePropagation(); event.preventDefault(); } }, { capture: true });
+window.addEventListener('pointermove', event => guide.fingerMoved(event), { capture: true });
+for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, event => guide.fingerLifted(event), { capture: true });
 /** Two fingers move and zoom the pages, whatever the tool. What one of them began before does not count. While a pen writes, touches are the hand that holds it. */
 {
   const fingers = new Map<number, Spot>(); let pen: number | undefined, pinch: { size: number; zoom: number; held: ReturnType<typeof hold>; zooming: boolean } | undefined, over = false;
@@ -309,7 +316,7 @@ async function leave(): Promise<boolean> {
   if (!open) return true;
   ink.cancel(); frame.cancel(); await settle(); await store();
   if (status.changed && !window.confirm(`Your latest changes could not be kept on this device. ${storeProblem} Close and lose them?`)) return false;
-  history(undefined); document.body.append(stage); strip.clear(); pages.set([]); open = undefined; chosen = undefined; status = { undo: false, redo: false, changed: false }; document.title = 'Xournal++'; document.body.dataset.view = 'start'; say(); await refreshDrafts(); return true;
+  history(undefined); document.body.append(stage); guide.set(undefined, { x: 0, y: 0 }); strip.clear(); pages.set([]); open = undefined; chosen = undefined; status = { undo: false, redo: false, changed: false }; document.title = 'Xournal++'; document.body.dataset.view = 'start'; say(); await refreshDrafts(); return true;
 }
 function storeSoon() { clearTimeout(storeTimer); storeTimer = setTimeout(() => void store(), 1200); }
 /** Keeps the note on this device. Saving takes the core a moment, so not in the middle of a stroke. */
@@ -368,9 +375,9 @@ function controls() {
   const palette = COLOURS[drawing]; if (shownColours !== drawing) { shownColours = drawing; part('colours').replaceChildren(...Object.entries(palette).map(([name, value]) => { const button = document.createElement('button'); button.title = name; button.setAttribute('aria-label', name); button.dataset.colour = value; button.style.setProperty('--swatch', value); return button; })); const width = part<HTMLSelectElement>('width'); width.replaceChildren(...Object.entries(WIDTHS[drawing]).map(([value, name]) => new Option(name, value))); }
   if (style) { for (const button of part('colours').children) button.setAttribute('aria-pressed', String((button as HTMLElement).dataset.colour === style.color)); if (style.width) part<HTMLSelectElement>('width').value = String(style.width); part<HTMLInputElement>('colour').value = style.color; }
   else for (const button of part('colours').children) button.setAttribute('aria-pressed', 'false');
-  part('width').parentElement!.hidden = !style?.width; part('lines').parentElement!.hidden = tool !== 'pen' && tool !== 'highlighter'; part<HTMLSelectElement>('lines').value = choices.lines;
+  part('width').parentElement!.hidden = !style?.width; part('guide').parentElement!.hidden = part('lines').parentElement!.hidden = tool !== 'pen' && tool !== 'highlighter'; part<HTMLSelectElement>('lines').value = choices.lines; part<HTMLSelectElement>('guide').value = guide.kind ?? '';
   const { kind, equal, centered } = choices.form, wide = !['free', 'line', 'arrow', 'arrows', 'curve'].includes(kind); part<HTMLSelectElement>('form').value = kind; part<HTMLInputElement>('equal').checked = equal; part<HTMLInputElement>('centered').checked = centered; part('equal').parentElement!.hidden = part('centered').parentElement!.hidden = !wide;
-  if (tool === 'shape' && kind !== 'free') part('hint').textContent = kind === 'curve' ? 'Tap places. Drag to bend. Tap the last one to finish.' : wide && centered ? 'Drag outwards from the middle.' : 'Drag from one end to the other.';
+  if (tool === 'shape' && kind !== 'free') part('hint').textContent = kind === 'curve' ? 'Tap places, drag to bend.' : wide && centered ? 'Drag outwards from the middle.' : 'Drag from one end to the other.';
   const sizes = part<HTMLSelectElement>('size'), size = String(Math.round(looks.size * 10) / 10); if (![...sizes.options].some(({ value }) => value === size)) sizes.add(new Option(size)); sizes.value = size; part<HTMLInputElement>('follow').checked = looks.follow; part<HTMLInputElement>('around').checked = looks.around;
   part<HTMLSelectElement>('rubber').value = String(choices.eraser.size); part<HTMLSelectElement>('erasing').value = choices.eraser.whole ? 'whole' : 'part'; part<HTMLSelectElement>('way').value = choices.select.box ? 'box' : 'lasso'; part<HTMLInputElement>('finger').checked = choices.finger;
   part('chosen').textContent = chosen ? `${chosen.count} ${chosen.count === 1 ? 'thing' : 'things'}` : '';
@@ -422,6 +429,11 @@ part('form').addEventListener('change', event => form({ kind: (event.currentTarg
 part('equal').addEventListener('change', event => form({ equal: (event.currentTarget as HTMLInputElement).checked }));
 part('centered').addEventListener('change', event => form({ centered: (event.currentTarget as HTMLInputElement).checked }));
 part('lines').addEventListener('change', event => lines((event.currentTarget as HTMLSelectElement).value as Lines));
+part('guide').addEventListener('change', event => {
+  const kind = (event.currentTarget as HTMLSelectElement).value as Kind | '', view = scroll.getBoundingClientRect(), size = open && strip.size(open.page); if (!size) return;
+  loadTools().catch(error => say(`Nothing can be drawn along it now: ${text(error)}`));
+  const middle = placeAt(view.x + view.width / 2, view.y + view.height / 3); guide.set(kind || undefined, { x: Math.max(60, Math.min(size.width - 60, middle.x)), y: Math.max(60, Math.min(size.height - 60, middle.y)) }); controls();
+});
 part('curve-end').addEventListener('click', () => curve.end());
 part('rubber').addEventListener('change', event => { choices.eraser.size = Number((event.currentTarget as HTMLSelectElement).value); remember(); });
 part('erasing').addEventListener('change', event => { choices.eraser.whole = (event.currentTarget as HTMLSelectElement).value === 'whole'; remember(); });

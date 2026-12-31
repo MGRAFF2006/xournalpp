@@ -61,6 +61,48 @@ auto GeometryToolInputHandler::handle(InputEvent const& event) -> bool {
     }
 }
 
+auto GeometryToolInputHandler::handlePointer(InputEvent const& event) -> bool {
+    const auto coords = getCoords(event);
+    switch (xournal->getControl()->getToolHandler()->getToolType()) {
+        case TOOL_HIGHLIGHTER:
+        case TOOL_PEN:
+            if (event.type == BUTTON_PRESS_EVENT) {
+                return controller->startStroke(coords.x, coords.y);
+            }
+            if (!controller->hasStroke()) {
+                return false;
+            }
+            if (event.type == MOTION_EVENT) {
+                controller->updateStroke(coords.x, coords.y);
+                return true;
+            }
+            if (event.type == BUTTON_RELEASE_EVENT) {
+                controller->finalizeStroke();
+                return true;
+            }
+            return false;
+        case TOOL_HAND:
+            if (event.type == BUTTON_PRESS_EVENT) {
+                if (!controller->isInsideGeometryTool(coords.x, coords.y)) {
+                    return false;
+                }
+                sequenceStart(event);
+                this->handScrolling = true;
+                return true;
+            }
+            if (event.type == MOTION_EVENT && this->handScrolling) {
+                scrollMotion(event);
+                return true;
+            }
+            if (event.type == BUTTON_RELEASE_EVENT) {
+                this->handScrolling = false;
+            }
+            return false;
+        default:
+            return false;
+    }
+}
+
 auto GeometryToolInputHandler::handleTouchscreen(InputEvent const& event) -> bool {
     // Don't handle more than 2 inputs
     if (this->primarySequence && this->primarySequence != event.sequence && this->secondarySequence &&
@@ -72,7 +114,7 @@ auto GeometryToolInputHandler::handleTouchscreen(InputEvent const& event) -> boo
         if (this->primarySequence == nullptr && this->secondarySequence == nullptr) {
             const xoj::util::Point<double> coords = getCoords(event);
 
-            if (controller->isInsideGeometryTool(coords.x, coords.y, 0)) {
+            if (controller->isInsideGeometryTool(coords.x, coords.y)) {
                 // Set sequence data
                 this->primarySequence = event.sequence;
                 sequenceStart(event);
@@ -283,7 +325,7 @@ void GeometryToolInputHandler::rotateAndZoomMotion(InputEvent const& event) {
     controller->translate(offset);
     const double angleIncrease = angle - lastAngle;
     const xoj::util::Point<double> centerRel = (this->priLastPageRel + this->secLastPageRel) / 2.0;
-    if (controller->isInsideGeometryTool(secLastPageRel.x, secLastPageRel.y, 0.0)) {
+    if (controller->isInsideGeometryTool(secLastPageRel.x, secLastPageRel.y)) {
         controller->rotate(angleIncrease, centerRel);
     }  // allow moving without accidental rotation
     const double scaleFactor = dist / lastDist;

@@ -140,7 +140,7 @@ protected:
     /**
      * @brief handles input from mouse and stylus for the geometry tool
      */
-    virtual bool handlePointer(InputEvent const& event) = 0;
+    bool handlePointer(InputEvent const& event);
 
     /**
      * @brief the document coordinates derived from an input event

@@ -44,6 +44,7 @@
 #include "undo/UndoRedoHandler.h"
 #include "util/PathUtil.h"
 #include "util/Range.h"
+#include "view/GeometryToolFace.h"
 #include "view/DocumentView.h"
 #include "view/View.h"
 
@@ -703,6 +704,16 @@ int core_render_selection(double pixelsPerUnit, double x, double y, int width, i
         const auto context = xoj::view::Context::createDefault(cr);
         for (const Element* e: session->selected) {
             xoj::view::ElementView::createFromElement(e)->draw(context);
+        }
+    });
+}
+
+int core_render_guide(int compass, double size, double pixelsPerUnit, double x, double y, int width, int height, uint8_t* rgba) {
+    return renderTo(rgba, width, height, pixelsPerUnit, x, y, false, [&](cairo_t* cr) {
+        if (compass) {
+            xoj::view::CompassFace(size).draw(cr);
+        } else {
+            xoj::view::SetsquareFace(size).draw(cr);
         }
     });
 }

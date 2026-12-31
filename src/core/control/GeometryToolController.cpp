@@ -77,7 +77,31 @@ void GeometryToolController::markOrigin() {
     view->rerenderRect(rect.x, rect.y, rect.width, rect.height);
 }
 
-void GeometryToolController::addStrokeToLayer() {
+auto GeometryToolController::getFrame() const -> GuidedLine::Frame {
+    return {getType(), geometryTool->getOrigin(), geometryTool->getRotation(), geometryTool->getHeight()};
+}
+
+auto GeometryToolController::isInsideGeometryTool(double x, double y) const -> bool { return getFrame().contains(x, y); }
+
+bool GeometryToolController::startStroke(double x, double y) {
+    GuidedLine l(getFrame());
+    if (!l.start(x, y)) {
+        return false;
+    }
+    line = l;
+    initializeStroke();
+    updateStroke(x, y);
+    return true;
+}
+
+void GeometryToolController::updateStroke(double x, double y) {
+    line->moveTo(x, y);
+    stroke->setPointVector(line->getPoints(stroke->getFill() != -1));
+    geometryTool->notify();
+}
+
+void GeometryToolController::finalizeStroke() {
+    line.reset();
     const auto xournal = view->getXournal();
     const auto control = xournal->getControl();
     const auto doc = control->getDocument();

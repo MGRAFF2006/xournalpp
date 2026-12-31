@@ -149,6 +149,11 @@ const operations: Operations = {
     if (width < 1 || height < 1 || width * height > 12_000_000) return undefined;
     return memory(width * height * 4, at => core._core_render_selection!(scale, area.x * scale, area.y * scale, width, height, at) ? undefined : { width, height, pixels: copyOut(at, width * height * 4) });
   },
+  guide(compass, size, scale, area) {
+    const width = Math.ceil(area.width * scale), height = Math.ceil(area.height * scale);
+    if (width < 1 || height < 1 || width * height > 12_000_000) return undefined;
+    return memory(width * height * 4, at => core._core_render_guide!(compass ? 1 : 0, size, scale, area.x * scale, area.y * scale, width, height, at) ? undefined : { width, height, pixels: copyOut(at, width * height * 4) });
+  },
   lift() { core._core_selection_lift!(); },
   drop(fx, fy, dx, dy, angle) { core._core_selection_drop!(fx, fy, dx, dy, angle); changed = true; return selection(); },
   remove() { core._core_selection_delete!(); changed = true; },

@@ -19,6 +19,7 @@
 #include "util/DispatchPool.h"
 #include "view/overlays/BaseStrokeToolView.h"
 
+#include "GeometryToolFace.h"
 #include "GeometryToolView.h"
 
 class Stroke;
@@ -56,58 +57,11 @@ private:
     void drawGeometryTool(cairo_t* cr) const override;
     void drawDisplays(cairo_t* cr) const override;
 
-    double height = Setsquare::INITIAL_HEIGHT;
     double rotation = 0.;
     cairo_matrix_t matrix{CM, 0., 0., CM, 0., 0.};
-
-
-    /**
-     * @brief the radius of the semi-circle for the angular marks
-     */
-    double radius = 4.5;
-
-    /**
-     * @brief the distance of the circle containing the rotation angle display from the mid point of the longest side of
-     * the setsquare
-     */
-    double circlePos = 6.0;
-
-    /**
-     * @brief the distance (in cm) of the vertical marks from the symmetry axis of the setsquare
-     */
-    double horPosVmarks = 2.5;
-
-    /**
-     * @brief the index of the first vertical mark which should be drawn (which should not overlap with the measuring
-     * marks)
-     */
-    int minVmark = 3;
-
-    /**
-     * @brief the index of the last vertical mark to be drawn
-     */
-    int maxVmark = 35;
-
-    /**
-     * @brief the number of angular marks that are left away on both ends (in order not to overlap with the measuring
-     * marks)
-     */
-    int offset = 4;
-
-    /**
-     * @brief the index of the last horizontal mark to be drawn
-     */
-    int maxHmark = 70;
-
-    void drawVerticalMarks(cairo_t* cr) const;
-    void drawHorizontalMarks(cairo_t* cr) const;
-    void drawAngularMarks(cairo_t* cr) const;
-    void drawOutline(cairo_t* cr) const;
-    void drawRotation(cairo_t* cr) const;
-    void clipVerticalStripes(cairo_t* cr) const;
-    void clipHorizontalStripes(cairo_t* cr) const;
+    SetsquareFace face{Setsquare::INITIAL_HEIGHT};
 
 public:
-    static constexpr double LINE_WIDTH_IN_CM = .02;
+    static constexpr double LINE_WIDTH_IN_CM = GeometryToolFace::LINE_WIDTH_IN_CM;
 };
 };  // namespace xoj::view

@@ -32,10 +32,6 @@ class ZoomControl;
 namespace xoj::view {
 class Repaintable;
 
-constexpr double rad(double n) { return n * M_PI / 180.; }
-constexpr double rad(int n) { return rad(static_cast<double>(n)); }
-constexpr double deg(double a) { return a * 180.0 / M_PI; }
-inline double cathete(double h, double o) { return std::sqrt(std::pow(h, 2) - std::pow(o, 2)); }
 
 class GeometryToolView: public ToolView, public ZoomListener, public xoj::util::Listener<GeometryToolView> {
 
@@ -117,13 +113,6 @@ protected:
      */
     Stroke* stroke = nullptr;
 
-    /**
-     * @brief renders text centered and possibly rotated at the current position on a cairo context
-     * @param cr the cairo context
-     * @param text the text string
-     * @param angle the rotation angle
-     */
-    void showTextCenteredAndRotated(cairo_t* cr, const std::string& text, double angle) const;
 
 private:
     mutable Mask mask;

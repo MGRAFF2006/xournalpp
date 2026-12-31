@@ -151,6 +151,28 @@ static void expectShapes() {
     }
     tools_curve_end();
     CHECK(place(0) == std::pair(0., 0.) && last() == std::pair(50., 50.));
+    // Along the long side of a setsquare that is turned by a right angle: straight, however shaky the pen is
+    const double cm = 28.34;
+    CHECK(tools_guide_begin(0, 300, 300, 1.5707963267948966, 8, 298, 250) == 1);
+    tools_guide_move(290, 200);
+    tools_guide_move(299, 350);
+    CHECK(tools_line_count() == 2 && std::abs(place(0).first - 300) < 1e-6 && std::abs(last().first - 300) < 1e-6);
+    CHECK(std::abs(place(0).second - 200) < 1e-6 && std::abs(last().second - 350) < 1e-6);
+    // From its middle through the angle scale. Its body is below the origin here
+    CHECK(tools_guide_begin(0, 300, 300, 0, 8, 300 + 3.9 * cm, 300 + 3.9 * cm) == 1);
+    tools_guide_move(300 + cm, 300 + 2 * cm);  // Within the scale, the angle stays
+    CHECK(place(0) == std::pair(300., 300.) && std::abs(last().first - last().second) < 1e-6);
+    CHECK(tools_guide_begin(0, 300, 300, 0, 8, 300, 300 + 2 * cm) == 0 && tools_guide_begin(0, 300, 300, 0, 8, 300, 250) == 0);
+    // Around the compass, more than once, and along its radius
+    CHECK(tools_guide_begin(1, 300, 300, 0, 3, 300 + 2.8 * cm, 300) == 1);
+    for (int i = 1; i <= 80; ++i) {
+        tools_guide_move(300 + 90 * std::cos(i / 10.), 300 + 90 * std::sin(i / 10.));
+    }
+    for (int i = 0; i < tools_line_count(); ++i) {
+        CHECK(std::abs(std::hypot(place(i).first - 300, place(i).second - 300) - 3 * cm) < 1e-6);
+    }
+    CHECK(tools_line_count() == 101 && std::hypot(place(0).first - last().first, place(0).second - last().second) < 1e-6);
+    CHECK(tools_guide_begin(1, 300, 300, 0, 3, 330, 302) == 1 && tools_guide_begin(1, 300, 300, 0, 3, 270, 330) == 0);
     tools_shape(TOOLS_AXES, 50, 50, 90, 10, 2, 0, 1);
     CHECK(tools_line_count() == 3 && place(1) == std::pair(50., 50.) && tools_line_points()[2] < 0);
 }

@@ -73,6 +73,9 @@ int core_selection_only_ink(void);
 /// Takes the selection off the page while it is dragged. It is drawn with core_render_selection meanwhile.
 void core_selection_lift(void);
 int core_render_selection(double pixelsPerUnit, double x, double y, int width, int height, uint8_t* rgba);
+/// A setsquare (0) or compass (1) of a height in cm, without its rotation. x and y are the pixel of the picture's corner,
+/// seen from its origin
+int core_render_guide(int compass, double size, double pixelsPerUnit, double x, double y, int width, int height, uint8_t* rgba);
 /// Puts it back: x is turned into fx * x + dx, y into fy * y + dy, then everything by angle about its middle.
 void core_selection_drop(double fx, double fy, double dx, double dy, double angle);
 void core_selection_delete(void);

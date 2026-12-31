@@ -12,6 +12,7 @@ tools, undo, files and PDFs are Xournal++'s own C++ code, built as WebAssembly (
     src/text.ts    typing, with an invisible text field
     src/form.ts    smooth lines and shapes; loads wasm/tools.h, a small module that runs here to follow the pen without delay
     src/curve.ts   curves through places that are tapped
+    src/guide.ts   setsquare and compass to draw along
     src/drafts.ts  unsaved work (IndexedDB)
 
 ## Build
@@ -30,5 +31,4 @@ them, or in a browser that is too old, the start page says so.
 
 ## Missing so far
 
-Pictures, setsquare, compass, search. What a file
-contains of these is shown and kept.
+Adding pictures, searching. Pictures that a file contains are shown and kept.

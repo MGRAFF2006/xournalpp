@@ -30,13 +30,6 @@ public:
     ~CompassInputHandler() noexcept override;
 
 private:
-    /**
-     * @brief handles input from mouse and stylus for the compass
-     */
-    bool handlePointer(InputEvent const& event) override;
-
-    double lastProj = NAN;
-
     double getMinHeight() const override;
     double getMaxHeight() const override;
 };

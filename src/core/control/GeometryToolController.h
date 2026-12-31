@@ -11,8 +11,12 @@
 
 #pragma once
 
+#include <memory>    // for unique_ptr
+#include <optional>  // for optional
+
 #include <gtk/gtk.h>
 
+#include "control/tools/GuidedLine.h"
 #include "gui/PageView.h"
 #include "model/GeometryTool.h"
 #include "util/Point.h"
@@ -63,14 +67,14 @@ public:
     void markOrigin();
 
     /**
-     * @brief adds the stroke to the layer and rerenders the stroke area
+     * @brief begins a stroke along the geometry tool
+     * @return false if there is nothing to draw along at this place (in document coordinates)
      */
-    void addStrokeToLayer();
-
-    /**
-     * @brief initializes the stroke by using the properties from the tool handler
-     */
-    void initializeStroke();
+    bool startStroke(double x, double y);
+    void updateStroke(double x, double y);
+    /// Adds the stroke to the layer and rerenders the stroke area
+    void finalizeStroke();
+    bool hasStroke() const { return line.has_value(); }
 
     /**
      * @brief the page view of the page with respect to which the geometry tool is initialized
@@ -84,11 +88,15 @@ public:
 
     inline GeometryTool* getGeometryTool() const { return geometryTool; }
 
-    virtual bool isInsideGeometryTool(double x, double y, double border = 0.0) const = 0;
+    bool isInsideGeometryTool(double x, double y) const;
 
     virtual GeometryToolType getType() const = 0;
 
-protected:
+private:
+    /// Uses the properties from the tool handler
+    void initializeStroke();
+    GuidedLine::Frame getFrame() const;
+
     XojPageView* view;
 
     /**
@@ -100,4 +108,5 @@ protected:
      * @brief The stroke drawn
      */
     std::unique_ptr<Stroke> stroke;
+    std::optional<GuidedLine> line;
 };

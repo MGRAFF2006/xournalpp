@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
+#include "control/tools/GuidedLine.h"
 #include "control/tools/ShapePoints.h"
 #include "control/tools/StrokeBuilder.h"
 #include "control/tools/StrokeStabilizer.h"
@@ -34,6 +36,7 @@ Line line;
 std::unique_ptr<StrokeStabilizer::Base> stabilizer;
 double zoom = 1;
 std::vector<Point> knots, tangents;
+std::optional<GuidedLine> guided;
 static_assert(sizeof(Point) == 3 * sizeof(double));
 
 StrokeStabilizer::Input input(double x, double y, double pressure, double time) {
@@ -118,5 +121,23 @@ void tools_curve_end() {
     line = {};
     if (!knots.empty()) {
         line.points = ShapePoints::curve(knots, tangents);
+    }
+}
+
+int tools_guide_begin(int compass, double originX, double originY, double rotation, double height, double x, double y) {
+    guided.emplace(GuidedLine::Frame{compass ? COMPASS : SETSQUARE, {originX, originY}, rotation, height});
+    if (!guided->start(x, y)) {
+        guided.reset();
+        return 0;
+    }
+    tools_guide_move(x, y);
+    return 1;
+}
+
+void tools_guide_move(double x, double y) {
+    line = {};
+    if (guided) {
+        guided->moveTo(x, y);
+        line.points = guided->getPoints(false);
     }
 }

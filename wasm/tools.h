@@ -26,6 +26,11 @@ enum { TOOLS_LINE, TOOLS_ARROW, TOOLS_DOUBLE_ARROW, TOOLS_RECTANGLE, TOOLS_ELLIP
 /// rectangle is a square and so on. With centered, the first place is its middle, or where the axes cross.
 void tools_shape(int kind, double x1, double y1, double x2, double y2, double width, int equal, int centered);
 
+/// A line along a setsquare (0) or a compass (1), whose height is in cm. The origin is the middle of the longest side, or
+/// of the circle. Returns 0 if there is nothing to draw along at this place.
+int tools_guide_begin(int compass, double originX, double originY, double rotation, double height, double x, double y);
+void tools_guide_move(double x, double y);
+
 /// A curve through places, each with the direction in which it goes on. begin forgets the one before.
 void tools_curve_begin(void);
 void tools_curve_knot(double x, double y, double tangentX, double tangentY);

@@ -24,6 +24,8 @@ export interface Operations {
   selectNone(): void;
   /** The selection alone, on nothing. */
   picture(scale: number): Picture | undefined;
+  /** A setsquare or compass of a size in cm on nothing, `left` and `top` of its origin. All in page units. */
+  guide(compass: boolean, size: number, scale: number, area: Area): Picture | undefined;
   lift(): void;
   drop(fx: number, fy: number, dx: number, dy: number, angle: number): Selection | undefined;
   remove(): void;

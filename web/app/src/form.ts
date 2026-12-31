@@ -12,6 +12,7 @@ interface Tools {
   _tools_line_begin(smooth: number, amount: number, steady: number, zoom: number, width: number, x: number, y: number, pressure: number, time: number): void;
   _tools_line_move(x: number, y: number, pressure: number, time: number): number;
   _tools_shape(kind: number, x1: number, y1: number, x2: number, y2: number, width: number, equal: number, centered: number): void;
+  _tools_guide_begin(compass: number, originX: number, originY: number, rotation: number, height: number, x: number, y: number): number; _tools_guide_move(x: number, y: number): void;
   _tools_curve_begin(): void; _tools_curve_knot(x: number, y: number, tx: number, ty: number): void; _tools_curve_end(): void;
   _tools_line_end(): number; _tools_line_count(): number; _tools_line_points(): number;
 }
@@ -69,4 +70,21 @@ export function curvePoints(knots: Knot[]): { x: number; y: number }[] {
   tools._tools_curve_begin(); for (const { x, y, tx, ty } of knots) tools._tools_curve_knot(x, y, tx, ty); tools._tools_curve_end();
   const start = tools._tools_line_points() / 8, values = tools.HEAPF64;
   return Array.from({ length: tools._tools_line_count() }, (_, i) => ({ x: values[start + 3 * i]!, y: values[start + 3 * i + 1]! }));
+}
+
+/** Where a setsquare or compass lies: its origin in page units, its rotation in radian and its size in cm. */
+export interface Place { compass: boolean; x: number; y: number; rotation: number; size: number }
+/** Draws along the edge if the stroke begins at one. */
+export function guided(stroke: Stroke, { compass, x, y, rotation, size }: Place): Former | undefined {
+  const core = tools, first = stroke.points[0];
+  if (!core || !first || !core._tools_guide_begin(compass ? 1 : 0, x, y, rotation, size, first.x, first.y)) return undefined;
+  stroke.pressure = false;
+  return {
+    add: point => {
+      core._tools_guide_move(point.x, point.y); const start = core._tools_line_points() / 8;
+      stroke.points = Array.from({ length: core._tools_line_count() }, (_, i) => ({ ...first, x: core.HEAPF64[start + 3 * i]!, y: core.HEAPF64[start + 3 * i + 1]! }));
+      return 0;
+    },
+    end: () => stroke.points.length,
+  };
 }

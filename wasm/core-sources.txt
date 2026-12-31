@@ -78,6 +78,7 @@ src/core/undo/UndoRedoHandler.cpp
 src/core/view/DocumentView.cpp
 src/core/view/ElementView.cpp
 src/core/view/ErasableStrokeView.cpp
+src/core/view/GeometryToolFace.cpp
 src/core/view/ImageView.cpp
 src/core/view/LayerView.cpp
 src/core/view/LinkView.cpp
