@@ -174,7 +174,7 @@ void checkForEmergencySave(Control* control) {
                         } catch (const fs::filesystem_error& e) {
                             XojMsgBox::showErrorToUser(
                                     ctrl->getGtkWindow(),
-                                    FS(_F("Not everything in the recovery file could be read. It could not be renamed "
+                                    FS(_F("Not everything in the recovery file could be read. It could not be moved "
                                           "and stays here:\n{1}\n{2}") %
                                        file.u8string() % e.what()));
                         }

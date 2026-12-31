@@ -452,6 +452,25 @@ class AutosaveWhileTyping: public PageViewTest {
         autosave();
         EXPECT_TRUE(control->isTypingAutosaved());
         EXPECT_EQ(textsIn(file), std::vector<std::string>{"half a sentence"});
+
+        // The text is emptied, but this is undone before the file is written
+        const auto place = layer->getElementsView()[0]->getBoundingBox();
+        view->onButtonPressEvent(at(place.x + 5, place.y + 5));
+        view->onButtonReleaseEvent(at(place.x + 5, place.y + 5));
+        editor = window()->getTextEditor();
+        ASSERT_NE(editor, nullptr);
+        ASSERT_NE(editor->getSession().getOriginal(), nullptr);
+        editor->selectAtCursor(TextEditor::SelectType::ALL);
+        editor->deleteFromCursor(GTK_DELETE_CHARS, 1);
+        settle();
+        auto* job = new AutosaveJob(control);
+        control->clearSelectionEndText();
+        EXPECT_EQ(layer->getElementsView().size(), 0);
+        control->getUndoRedoHandler()->undo();
+        job->execute();
+        settle();
+        job->unref();
+        EXPECT_EQ(textsIn(file), std::vector<std::string>{"half a sentence"});
         control->deleteLastAutosaveFile();
         fs::remove_all(folder);
     }

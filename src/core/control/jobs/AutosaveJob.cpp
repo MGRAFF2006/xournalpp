@@ -45,11 +45,15 @@ void AutosaveJob::afterRun() {
             // Some elements were in no layer and may be missing in this file. The one before has them. Try again next time.
             return;
         }
+        if (this->typed.text && now.steps != this->position.steps) {
+            // Editing ended, and undo may have changed the same text since. Try again next time.
+            return;
+        }
         handler.commit();
         this->error = handler.getErrorMessage();
         if (this->error.empty()) {
             control->setLastAutosaveFile(this->target, handler.getAttachments());
-            control->setAutosavedTyping(this->typed.text);
+            control->setAutosavedTyping(this->typed);
             // The file may contain some of the changes since. Then it stands for no revision, so save again next time.
             undoRedo->documentAutosaved(now.steps == this->position.steps ? now.revision :
                                                                             UndoRedoHandler::UNKNOWN_REVISION);

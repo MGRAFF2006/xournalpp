@@ -27,6 +27,7 @@
 #include "control/tools/EditSelection.h"            // for OrderChange
 #include "enums/Action.enum.h"                      // for Action
 #include "gui/toolbarMenubar/model/ColorPalette.h"  // for ColorPalette
+#include "model/TypedText.h"  // for TypedText
 #include "model/DocumentHandler.h"                  // for DocumentHandler
 #include "model/DocumentListener.h"                 // for DocumentListener
 #include "model/GeometryTool.h"                     // for GeometryTool
@@ -41,7 +42,6 @@ class LoadHandler;
 class GeometryToolController;
 class AudioController;
 class AutosaveJob;
-class Text;
 class FullscreenHandler;
 class Sidebar;
 class GladeSearchpath;
@@ -303,8 +303,8 @@ public:
     void autosaveFinished();
     /// Whether the last autosave has the text that is being edited as it is now
     bool isTypingAutosaved() const;
-    /// What was being typed when the last autosave began, or null
-    void setAutosavedTyping(std::shared_ptr<const Text> text) { autosavedTyping = std::move(text); }
+    /// What was being typed when the last autosave began
+    void setAutosavedTyping(TypedText typed) { autosavedTyping = std::move(typed); }
     void deleteLastAutosaveFile();
     /// A file that is incomplete when it is opened may have been saved here before. This can be the last copy.
     void keepLastAutosaveFile();
@@ -536,7 +536,7 @@ private:
     AutosaveJob* autosave = nullptr;  ///< The one under way. Two would use the same files.
     fs::path lastAutosaveFilename;
     std::vector<fs::path> lastAutosaveAttachments;
-    std::shared_ptr<const Text> autosavedTyping;
+    TypedText autosavedTyping;
 
     XournalScheduler* scheduler;
 

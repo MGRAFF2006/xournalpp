@@ -55,7 +55,8 @@ void emergencySave() {
         }
     };
     save({});
-    // In a second step, as the text can be what the crash is about
+    // In a second step, as the text can be what the crash is about, or change meanwhile. If this fails, the first file
+    // stays
     if (const TextSession* session = typing) {
         if (auto typed = session->getTypedText(); typed.text) {
             save(std::move(typed));
@@ -64,22 +65,36 @@ void emergencySave() {
 }
 
 fs::path keepDamagedRecovery(const fs::path& file) {
-    const auto folder = file.parent_path();
-    const auto name = file.filename().string();
     const std::unique_ptr<GDateTime, decltype(&g_date_time_unref)> now(g_date_time_new_now_local(), g_date_time_unref);
-    const auto time = xoj::util::OwnedCString::assumeOwnership(g_date_time_format(now.get(), "%Y-%m-%d %H.%M.%S"));
-    const auto kept = std::string("Damaged recovery file ") + time.get() + ".xopp";
+    const auto time = xoj::util::OwnedCString::assumeOwnership(g_date_time_format(now.get(), "%Y-%m-%d %H.%M"));
+    const auto name = std::string("Damaged recovery file ") + time.get();
+    // A folder of its own, so that nothing is replaced and what belongs together keeps its names
+    auto folder = file.parent_path() / name;
+    for (int i = 2; !fs::create_directory(folder); ++i) {
+        folder = file.parent_path() / (name + " (" + std::to_string(i) + ")");
+    }
     std::vector<fs::path> parts;
-    for (const auto& entry: fs::directory_iterator(folder)) {
-        if (entry.path().filename().string().starts_with(name + ".")) {
+    for (const auto& entry: fs::directory_iterator(file.parent_path())) {
+        if (entry.path().filename().string().starts_with(file.filename().string() + ".bg")) {
             parts.push_back(entry.path());
         }
     }
-    parts.push_back(file);  // Last, as it is found again if anything fails before
-    for (const auto& part: parts) {
-        fs::rename(part, folder / (kept + part.filename().string().substr(name.size())));
+    parts.push_back(file);
+    try {
+        for (const auto& part: parts) {
+            fs::rename(part, folder / part.filename());
+        }
+    } catch (const fs::filesystem_error&) {
+        std::error_code ignored;
+        for (const auto& part: parts) {
+            if (!fs::exists(part, ignored)) {
+                fs::rename(folder / part.filename(), part, ignored);
+            }
+        }
+        fs::remove(folder, ignored);  // Only if it is empty
+        throw;
     }
-    return folder / kept;
+    return folder / file.filename();
 }
 
 

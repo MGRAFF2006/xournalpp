@@ -20,6 +20,6 @@ void setEmergencyDocument(const Document* doc);
 void setEmergencyTyping(const TextSession* session);
 void installCrashHandlers();
 void emergencySave();
-/// Gives a file from emergencySave() that could only be read in part a name of its own, so that it stays.
-/// Returns the new name. Throws fs::filesystem_error.
+/// Gives a file from emergencySave() that could only be read in part a folder of its own, so that it stays.
+/// Returns where it is now. Throws fs::filesystem_error.
 fs::path keepDamagedRecovery(const fs::path& file);

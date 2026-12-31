@@ -382,8 +382,12 @@ void Control::initWindow(MainWindow* win, bool disableAudio) {
 bool Control::isTypingAutosaved() const {
     const auto* editor = win->getXournal()->getTextEditor();
     const auto typed = editor ? editor->getSession().getTypedText() : TypedText();
-    return typed.text && autosavedTyping ? TextSession::looksSame(*typed.text, *autosavedTyping) :
-                                           !typed.text && !autosavedTyping;
+    const auto& before = autosavedTyping;
+    if (!typed.text || !before.text) {
+        return !typed.text && !before.text;
+    }
+    return typed.layer == before.layer && typed.original == before.original &&
+           TextSession::looksSame(*typed.text, *before.text);
 }
 
 auto Control::autosaveCallback(Control* control) -> bool {
@@ -2397,6 +2401,7 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
 
 void Control::closeDocument() {
     this->undoRedo->clearContents();
+    this->autosavedTyping = {};
 
     this->scheduler->removeAllJobs();
     this->scheduler->finishTask();  // Finish current task. Must be called to finish pending saves.

@@ -732,7 +732,11 @@ TEST_F(AttachedPdfTest, ADamagedRecoveryIsKeptWithItsPdf) {
     const auto kept = keepDamagedRecovery(file);
     EXPECT_FALSE(fs::exists(file));
     EXPECT_FALSE(fs::exists(file.string() + ".bg.pdf"));
-    EXPECT_TRUE(kept.filename().string().starts_with("Damaged recovery file ")) << kept;
+    EXPECT_TRUE(kept.parent_path().filename().string().starts_with("Damaged recovery file ")) << kept;
+    EXPECT_EQ(load(kept), Pages(2, 2));
+    // Another one at the same time, with the same name
+    ASSERT_EQ(save(*annotate(folder / "three.pdf"), file, /*forRecovery=*/true), "");
+    EXPECT_EQ(load(keepDamagedRecovery(file)), Pages(3, 3));
     EXPECT_EQ(load(kept), Pages(2, 2));
     EXPECT_EQ(load(other), Pages(3, 3));
 }
