@@ -48,13 +48,13 @@ test('makes a rough rectangle even', async ({ page }) => {
   await page.keyboard.press('Control+a'); await expect(page.locator('[data-part=chosen]')).toContainText('things'); await expect(page.locator('[data-part=message]')).toBeEmpty();
 });
 test('draws shapes and axes from one place to another', async ({ page }) => {
-  await open(page); await tool(page, 'Shape'); await expect(page.getByLabel('Equal sides')).toBeHidden(); await page.locator('[data-part=form]').selectOption('Rectangle'); await page.waitForTimeout(500);
+  await open(page); await tool(page, 'Shape'); await expect(page.getByLabel('Equal')).toBeHidden(); await page.locator('[data-part=form]').selectOption('Rectangle'); await page.waitForTimeout(500);
   await drag(page, [[120, 560], [200, 570], [180, 640]]);
   for (const [x, y, w, h] of [[118, 590, 5, 20], [178, 590, 5, 20], [140, 558, 20, 5], [140, 638, 20, 5]] as const) await expect.poll(() => ink(page, x, y, w, h)).toBeGreaterThan(5);
   expect(await ink(page, 130, 575, 40, 50)).toBe(0); await page.getByRole('button', { name: 'Undo' }).click(); await expect.poll(() => ink(page, 118, 590, 5, 20)).toBe(0);
-  await page.locator('[data-part=form]').selectOption('Axes'); await page.getByLabel('From the middle').check(); await drag(page, [[250, 660], [340, 570]]);
+  await page.locator('[data-part=form]').selectOption('Axes'); await page.getByLabel('Centred').check(); await drag(page, [[250, 660], [340, 570]]);
   await expect.poll(() => ink(page, 248, 580, 5, 60)).toBeGreaterThan(20); expect(await ink(page, 270, 658, 60, 5)).toBeGreaterThan(20); expect(await ink(page, 260, 580, 70, 70)).toBe(0);
-  await page.reload(); await whole(page); await tool(page, 'Shape'); await expect(page.locator('[data-part=form]')).toHaveValue('axes'); expect(await ink(page, 248, 580, 5, 60)).toBeGreaterThan(20);
+  await kept(page); await page.reload(); await whole(page); await tool(page, 'Shape'); await expect(page.locator('[data-part=form]')).toHaveValue('axes'); expect(await ink(page, 248, 580, 5, 60)).toBeGreaterThan(20);
 });
 test('erases a part and whole strokes', async ({ page }) => {
   await open(page); await drag(page, [[110, 590], [390, 590]]); await expect.poll(() => ink(page, 230, 570, 40, 40)).toBeGreaterThan(20);
