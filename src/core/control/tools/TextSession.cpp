@@ -214,12 +214,23 @@ void TextSession::draw(cairo_t* cr) const {
 
 void TextSession::updateContent() { text->setText(content); }
 
-bool TextSession::sameAsOriginal() const {
-    return text->getText() == original->getText() && text->getFont() == original->getFont() &&
-           text->getColor() == original->getColor() && text->getTransformation() == original->getTransformation() &&
-           text->getWrap() == original->getWrap() && text->getAlign() == original->getAlign() &&
-           text->getJustify() == original->getJustify() && text->getFollowPage() == original->getFollowPage() &&
-           text->getFlowAroundDrawings() == original->getFlowAroundDrawings();
+bool TextSession::looksSame(const Text& a, const Text& b) {
+    return a.getText() == b.getText() && a.getFont() == b.getFont() && a.getColor() == b.getColor() &&
+           a.getTransformation() == b.getTransformation() && a.getWrap() == b.getWrap() &&
+           a.getAlign() == b.getAlign() && a.getJustify() == b.getJustify() &&
+           a.getFollowPage() == b.getFollowPage() && a.getFlowAroundDrawings() == b.getFlowAroundDrawings();
+}
+
+TypedText TextSession::getTypedText() const {
+    // The same decisions as in finish()
+    const Layer* layer = page->getSelectedLayer();
+    const bool replace = original && layer->indexOf(original) != Element::InvalidIndex;
+    std::shared_ptr<Text> now = text->cloneText();
+    now->setText(content);
+    if (replace ? looksSame(*now, *original) : content.empty()) {
+        return {};
+    }
+    return {layer, replace ? original : nullptr, text.get(), std::move(now)};
 }
 
 UndoActionPtr TextSession::finish(Document& doc) {
@@ -228,7 +239,7 @@ UndoActionPtr TextSession::finish(Document& doc) {
     bool replace = false;
     // It is gone if its layer was removed meanwhile
     if (original && layer->indexOf(original) != Element::InvalidIndex) {
-        if (sameAsOriginal()) {
+        if (looksSame(*text, *original)) {
             original->setInEditing(false);
             page->fireElementChanged(original);
             return nullptr;

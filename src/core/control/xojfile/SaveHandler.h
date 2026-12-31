@@ -21,6 +21,7 @@
 #include "model/PageRef.h"          // for PageRef
 #include "util/Color.h"             // for Color
 
+#include "model/TypedText.h"  // for TypedText
 #include "util/FileReplacement.h"
 
 #include "filesystem.h"  // for path
@@ -34,6 +35,7 @@ class Image;
 class Layer;
 class OutputStream;
 class Stroke;
+class Text;
 
 class SaveHandler {
 public:
@@ -49,6 +51,8 @@ public:
     const std::vector<fs::path>& getAttachments() const { return attachments; }
     /// Where the files are now that others had put in place of ours
     const std::vector<fs::path>& getKeptFiles() const { return keptFiles; }
+    /// For recovery files, to call before prepareSave(): what is being typed counts as part of the document
+    void setTypedText(TypedText text) { typed = std::move(text); }
     /// Prepare an XML tree corresponding to the document - Needs read-only access to the Document
     void prepareSave(const Document* doc, const fs::path& target);
     /**
@@ -73,6 +77,7 @@ protected:
 
     virtual void visitPage(XmlNode* root, ConstPageRef p, const Document* doc, int id, const fs::path& target);
     virtual void visitLayer(XmlNode* page, const Layer* l, const XojPage& p);
+    void visitText(XmlNode* layer, const Text& t, const XojPage& p);
     virtual void visitImage(XmlImageNode* image, const Image* i);
     virtual void visitStroke(XmlPointNode* stroke, const Stroke* s);
 
@@ -107,6 +112,7 @@ protected:
     };
     std::vector<ImageInfo> backgroundImages{};
     std::vector<fs::path> attachments;
+    TypedText typed;
     Purpose purpose;
     fs::path target;           ///< The real file
     std::string expected;      ///< Hash of the note's file as we know it, or empty

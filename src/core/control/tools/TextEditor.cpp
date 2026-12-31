@@ -9,6 +9,7 @@
 #include <glib-object.h>     // for g_object_get, g_object_unref, G_CA...
 
 #include "control/AudioController.h"
+#include "control/CrashHandler.h"  // for setEmergencyTyping
 #include "control/Control.h"  // for Control
 #include "control/actions/ActionDatabase.h"
 #include "control/settings/Settings.h"
@@ -275,6 +276,7 @@ TextEditor::TextEditor(Control* control, const PageRef& page, GtkWidget* xournal
         return icon;
     }();
     registerToHandler(page);
+    setEmergencyTyping(this->session.get());
 }
 
 TextEditor::~TextEditor() {
@@ -1050,6 +1052,7 @@ void TextEditor::finalizeEdition() {
 
     // The view shows the text until the page does
     this->viewPool->dispatchAndClear(xoj::view::TextEditionView::FINALIZATION_REQUEST, this->previousBoundingBox);
+    setEmergencyTyping(nullptr);
     if (auto undo = this->session->finish(*this->control->getDocument())) {
         this->control->getUndoRedoHandler()->addUndoAction(std::move(undo));
     }

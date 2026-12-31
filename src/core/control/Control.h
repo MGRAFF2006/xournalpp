@@ -41,6 +41,7 @@ class LoadHandler;
 class GeometryToolController;
 class AudioController;
 class AutosaveJob;
+class Text;
 class FullscreenHandler;
 class Sidebar;
 class GladeSearchpath;
@@ -300,6 +301,10 @@ public:
     /// attachments lie beside the file and are removed with it
     void setLastAutosaveFile(fs::path newAutosaveFile, std::vector<fs::path> attachments = {});
     void autosaveFinished();
+    /// Whether the last autosave has the text that is being edited as it is now
+    bool isTypingAutosaved() const;
+    /// What was being typed when the last autosave began, or null
+    void setAutosavedTyping(std::shared_ptr<const Text> text) { autosavedTyping = std::move(text); }
     void deleteLastAutosaveFile();
     /// A file that is incomplete when it is opened may have been saved here before. This can be the last copy.
     void keepLastAutosaveFile();
@@ -381,6 +386,7 @@ protected:
     void highlighterSizeChanged();
 
     static bool checkChangedDocument(Control* control);
+
     static bool autosaveCallback(Control* control);
 
     /**
@@ -530,6 +536,7 @@ private:
     AutosaveJob* autosave = nullptr;  ///< The one under way. Two would use the same files.
     fs::path lastAutosaveFilename;
     std::vector<fs::path> lastAutosaveAttachments;
+    std::shared_ptr<const Text> autosavedTyping;
 
     XournalScheduler* scheduler;
 

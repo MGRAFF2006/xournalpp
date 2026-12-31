@@ -379,8 +379,15 @@ void Control::initWindow(MainWindow* win, bool disableAudio) {
     this->enableAutosave(settings->isAutosaveEnabled());
 }
 
+bool Control::isTypingAutosaved() const {
+    const auto* editor = win->getXournal()->getTextEditor();
+    const auto typed = editor ? editor->getSession().getTypedText() : TypedText();
+    return typed.text && autosavedTyping ? TextSession::looksSame(*typed.text, *autosavedTyping) :
+                                           !typed.text && !autosavedTyping;
+}
+
 auto Control::autosaveCallback(Control* control) -> bool {
-    if (!control->undoRedo->isChangedAutosave()) {
+    if (!control->undoRedo->isChangedAutosave() && control->isTypingAutosaved()) {
         // do nothing, nothing changed
         return true;
     }

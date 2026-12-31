@@ -22,6 +22,7 @@
 #include "model/PageRef.h"
 #include "model/Text.h"
 #include "model/TextLayout.h"
+#include "model/TypedText.h"
 #include "undo/UndoAction.h"  // for UndoActionPtr
 #include "util/Color.h"
 #include "util/Range.h"
@@ -93,6 +94,10 @@ public:
 
     void updateContent();
 
+    /// What a recovery file needs to have the text as it is now. Changes nothing.
+    TypedText getTypedText() const;
+    static bool looksSame(const Text& a, const Text& b);
+
     /**
      * Puts the text into the selected layer and shows it there, or removes an existing text that is empty now.
      * The document must not be locked. Nothing else may be called afterwards.
@@ -101,7 +106,6 @@ public:
     UndoActionPtr finish(Document& doc);
 
 private:
-    bool sameAsOriginal() const;
     void adaptTo(cairo_t* cr) const;
 
     PageRef page;

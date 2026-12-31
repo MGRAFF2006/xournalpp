@@ -6,6 +6,7 @@
 
 #include "control/Control.h"              // for Control
 #include "control/jobs/Job.h"             // for JOB_TYPE_AUTOSAVE, JobType
+#include "control/tools/TextEditor.h"     // for TextEditor
 #include "control/xojfile/SaveHandler.h"  // for SaveHandler
 #include "gui/MainWindow.h"               // for MainWindow
 #include "gui/XournalView.h"              // for XournalView
@@ -20,7 +21,12 @@
 AutosaveJob::AutosaveJob(Control* control):
         control(control),
         position(control->getUndoRedoHandler()->getPosition()),
-        takenBefore(control->getWindow()->getXournal()->getTakenCount()) {}
+        takenBefore(control->getWindow()->getXournal()->getTakenCount()) {
+    if (const auto* editor = control->getWindow()->getXournal()->getTextEditor()) {
+        this->typed = editor->getSession().getTypedText();
+        handler.setTypedText(this->typed);
+    }
+}
 
 AutosaveJob::~AutosaveJob() = default;
 
@@ -43,6 +49,7 @@ void AutosaveJob::afterRun() {
         this->error = handler.getErrorMessage();
         if (this->error.empty()) {
             control->setLastAutosaveFile(this->target, handler.getAttachments());
+            control->setAutosavedTyping(this->typed.text);
             // The file may contain some of the changes since. Then it stands for no revision, so save again next time.
             undoRedo->documentAutosaved(now.steps == this->position.steps ? now.revision :
                                                                             UndoRedoHandler::UNKNOWN_REVISION);

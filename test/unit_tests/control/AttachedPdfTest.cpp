@@ -25,6 +25,7 @@
 #include <sys/resource.h>
 #endif
 
+#include "control/CrashHandler.h"
 #include "control/ExportHelper.h"
 #include "control/xojfile/LoadHandler.h"
 #include "control/xojfile/SaveHandler.h"
@@ -722,4 +723,16 @@ TEST_F(AttachedPdfTest, RecoveryNeverTakesThePdfOfAnotherNote) {
     ASSERT_EQ(missing->getPdfPageCount(), 0);
     EXPECT_EQ(save(*missing, recovery, true), "");
     EXPECT_EQ(load(recovery), Pages(3, 0));
+}
+
+TEST_F(AttachedPdfTest, ADamagedRecoveryIsKeptWithItsPdf) {
+    const auto file = folder / "emergencysave-12.xopp", other = folder / "emergencysave-123.xopp";
+    ASSERT_EQ(save(*annotate(makePdf("two.pdf", 2)), file, /*forRecovery=*/true), "");
+    ASSERT_EQ(save(*annotate(makePdf("three.pdf", 3)), other, /*forRecovery=*/true), "");
+    const auto kept = keepDamagedRecovery(file);
+    EXPECT_FALSE(fs::exists(file));
+    EXPECT_FALSE(fs::exists(file.string() + ".bg.pdf"));
+    EXPECT_TRUE(kept.filename().string().starts_with("Damaged recovery file ")) << kept;
+    EXPECT_EQ(load(kept), Pages(2, 2));
+    EXPECT_EQ(load(other), Pages(3, 3));
 }

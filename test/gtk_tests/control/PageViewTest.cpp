@@ -398,3 +398,62 @@ class AutosaveOfAReopenedNote: public PageViewTest {
     }
 };
 TEST_F(AutosaveOfAReopenedNote, KeepsTheLastCopyOfItsPdf) {}
+
+class AutosaveWhileTyping: public PageViewTest {
+    static std::vector<std::string> textsIn(const fs::path& file) {
+        LoadHandler loader;
+        const auto doc = loader.loadDocument(file);
+        std::vector<std::string> res;
+        for (const auto& e: doc->getPage(0)->getSelectedLayer()->getElementsView()) {
+            if (const auto* text = dynamic_cast<const Text*>(e)) {
+                res.push_back(text->getText());
+            }
+        }
+        return res;
+    }
+    void check() override {
+        const auto folder = Util::getTmpDirSubfolder("autosave-typing");
+        fs::remove_all(folder);
+        fs::create_directories(folder);
+        const auto file = AutosaveJob::fileFor(folder / "note.xopp", control->getUndoRedoHandler()->getDocumentId());
+        control->getDocument()->setFilepath(folder / "note.xopp");
+        const auto autosave = [&]() {
+            auto* job = new AutosaveJob(control);
+            job->execute();
+            settle();
+            job->unref();
+        };
+        autosave();
+        EXPECT_TRUE(control->isTypingAutosaved());
+
+        control->selectTool(TOOL_TEXT);
+        view->onButtonPressEvent(at(100, 200));
+        view->onButtonReleaseEvent(at(100, 200));
+        auto* editor = window()->getTextEditor();
+        ASSERT_NE(editor, nullptr);
+        EXPECT_TRUE(control->isTypingAutosaved()) << "nothing is typed yet";
+        const auto paste = [&](const char* text) {
+            gtk_clipboard_set_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), text, -1);
+            editor->pasteFromClipboard();
+            settle();
+        };
+        paste("half a sen");
+        EXPECT_FALSE(control->isTypingAutosaved());
+        autosave();
+        EXPECT_TRUE(control->isTypingAutosaved());
+        EXPECT_EQ(textsIn(file), std::vector<std::string>{"half a sen"});
+        EXPECT_EQ(window()->getTextEditor(), editor) << "typing goes on";
+        EXPECT_FALSE(control->getUndoRedoHandler()->canUndo());
+
+        paste("tence");
+        EXPECT_FALSE(control->isTypingAutosaved());
+        control->clearSelectionEndText();
+        EXPECT_TRUE(control->getUndoRedoHandler()->isChangedAutosave());
+        autosave();
+        EXPECT_TRUE(control->isTypingAutosaved());
+        EXPECT_EQ(textsIn(file), std::vector<std::string>{"half a sentence"});
+        control->deleteLastAutosaveFile();
+        fs::remove_all(folder);
+    }
+};
+TEST_F(AutosaveWhileTyping, HasWhatWasTyped) {}

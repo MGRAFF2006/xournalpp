@@ -228,6 +228,56 @@ void SaveHandler::visitImage(XmlImageNode* image, const Image* i) {
     }
 }
 
+void SaveHandler::visitText(XmlNode* layer, const Text& t, const XojPage& p) {
+    if (t.getText().empty()) {
+        g_warning("Trying to save an empty Text element. Discarding it!");
+        return;
+    }
+    auto* text = new XmlTextNode(TAG_NAMES[TagType::TEXT], t.getText());
+    layer->addChild(text);
+
+    const XojFont& f = t.getFont();
+
+    text->setAttrib(xoj::xml_attrs::FONT_STR, f.getName().c_str());
+    const bool pageLayout = t.getFollowPage() || t.getFlowAroundDrawings();
+    if (pageLayout || !isMatrixHomogeneousScaling(t) || t.getWrap() != Text::NO_WRAP ||
+        t.getAlign() != TextAlignment::LEFT || t.getJustify()) {
+        this->needsCurrentFileVersion = true;
+    }
+    // The size may only take over the scale if there is no width that would have to follow
+    const bool scaledWidth = t.getWrap() != Text::NO_WRAP && t.getTransformation().xx != 1.;
+    if (isMatrixHomogeneousScaling(t) && !pageLayout && !scaledWidth) {
+        // Save as file version 4 for backward compatibility
+        text->setAttrib(xoj::xml_attrs::SIZE_STR, t.getTransformation().xx * f.getSize());
+        const auto& origin = t.getTransformation().shift;
+        text->setAttrib(xoj::xml_attrs::X_COORD_STR, origin.x);
+        text->setAttrib(xoj::xml_attrs::Y_COORD_STR, origin.y);
+    } else {
+        text->setAttrib(xoj::xml_attrs::SIZE_STR, f.getSize());
+        text->setAttrib(xoj::xml_attrs::MATRIX_STR, makeMatrixVector(t));
+        // Released versions refuse a text without these. We ignore them, as there is a matrix.
+        const auto origin = t.getVisibleOrigin(p);
+        text->setAttrib(xoj::xml_attrs::X_COORD_STR, origin.x);
+        text->setAttrib(xoj::xml_attrs::Y_COORD_STR, origin.y);
+    }
+    text->setAttrib(xoj::xml_attrs::COLOR_STR, getColorStr(t.getColor()).c_str());
+    if (t.getFollowPage())
+        text->setAttrib(xoj::xml_attrs::FOLLOW_PAGE_STR, xoj::xml_values::TRUE_STR);
+    if (t.getFlowAroundDrawings())
+        text->setAttrib(xoj::xml_attrs::FLOW_DRAWINGS_STR, xoj::xml_values::TRUE_STR);
+    if (auto w = t.getWrap(); w != Text::NO_WRAP) {
+        text->setAttrib(xoj::xml_attrs::WRAP_STR, w);
+    }
+    if (auto al = t.getAlign(); al != TextAlignment::LEFT) {
+        text->setAttrib(xoj::xml_attrs::ALIGN_STR, TextAlignment::NAMES[al]);
+    }
+    if (t.getJustify()) {
+        text->setAttrib(xoj::xml_attrs::JUSTIFY_STR, xoj::xml_values::TRUE_STR);
+    }
+
+    writeAudio(text, t);
+}
+
 void SaveHandler::visitLayer(XmlNode* page, const Layer* l, const XojPage& p) {
     auto* layer = new XmlNode(TAG_NAMES[TagType::LAYER]);
     page->addChild(layer);
@@ -235,6 +285,7 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l, const XojPage& p) {
         layer->setAttrib(xoj::xml_attrs::NAME_STR, l->getName().c_str());
     }
 
+    bool isTypedTextInLayer = false;
     for (const auto& e: l->getElementsView()) {
         if (e->getType() == ELEMENT_STROKE) {
             auto* s = dynamic_cast<const Stroke*>(e);
@@ -242,54 +293,15 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l, const XojPage& p) {
             layer->addChild(stroke);
             visitStroke(stroke, s);
         } else if (e->getType() == ELEMENT_TEXT) {
-            const Text* t = dynamic_cast<const Text*>(e);
-            if (t->getText().empty()) {
-                g_warning("Trying to save an empty Text element. Discarding it!");
-                continue;
+            const auto* t = dynamic_cast<const Text*>(e);
+            isTypedTextInLayer |= t == typed.edited;
+            if (typed.text && t == typed.original) {
+                t = typed.text.get();
+                if (t->getText().empty()) {
+                    continue;  // It is going to be removed
+                }
             }
-            auto* text = new XmlTextNode(TAG_NAMES[TagType::TEXT], t->getText());
-            layer->addChild(text);
-
-            const XojFont& f = t->getFont();
-
-            text->setAttrib(xoj::xml_attrs::FONT_STR, f.getName().c_str());
-            const bool pageLayout = t->getFollowPage() || t->getFlowAroundDrawings();
-            if (pageLayout || !isMatrixHomogeneousScaling(*t) || t->getWrap() != Text::NO_WRAP ||
-                t->getAlign() != TextAlignment::LEFT || t->getJustify()) {
-                this->needsCurrentFileVersion = true;
-            }
-            // The size may only take over the scale if there is no width that would have to follow
-            const bool scaledWidth = t->getWrap() != Text::NO_WRAP && t->getTransformation().xx != 1.;
-            if (isMatrixHomogeneousScaling(*t) && !pageLayout && !scaledWidth) {
-                // Save as file version 4 for backward compatibility
-                text->setAttrib(xoj::xml_attrs::SIZE_STR, t->getTransformation().xx * f.getSize());
-                const auto& origin = t->getTransformation().shift;
-                text->setAttrib(xoj::xml_attrs::X_COORD_STR, origin.x);
-                text->setAttrib(xoj::xml_attrs::Y_COORD_STR, origin.y);
-            } else {
-                text->setAttrib(xoj::xml_attrs::SIZE_STR, f.getSize());
-                text->setAttrib(xoj::xml_attrs::MATRIX_STR, makeMatrixVector(*t));
-                // Released versions refuse a text without these. We ignore them, as there is a matrix.
-                const auto origin = t->getVisibleOrigin(p);
-                text->setAttrib(xoj::xml_attrs::X_COORD_STR, origin.x);
-                text->setAttrib(xoj::xml_attrs::Y_COORD_STR, origin.y);
-            }
-            text->setAttrib(xoj::xml_attrs::COLOR_STR, getColorStr(t->getColor()).c_str());
-            if (t->getFollowPage())
-                text->setAttrib(xoj::xml_attrs::FOLLOW_PAGE_STR, xoj::xml_values::TRUE_STR);
-            if (t->getFlowAroundDrawings())
-                text->setAttrib(xoj::xml_attrs::FLOW_DRAWINGS_STR, xoj::xml_values::TRUE_STR);
-            if (auto w = t->getWrap(); w != Text::NO_WRAP) {
-                text->setAttrib(xoj::xml_attrs::WRAP_STR, w);
-            }
-            if (auto al = t->getAlign(); al != TextAlignment::LEFT) {
-                text->setAttrib(xoj::xml_attrs::ALIGN_STR, TextAlignment::NAMES[al]);
-            }
-            if (t->getJustify()) {
-                text->setAttrib(xoj::xml_attrs::JUSTIFY_STR, xoj::xml_values::TRUE_STR);
-            }
-
-            writeAudio(text, *t);
+            visitText(layer, *t, p);
         } else if (e->getType() == ELEMENT_IMAGE) {
             auto* i = dynamic_cast<const Image*>(e);
             auto* image = new XmlImageNode(TAG_NAMES[TagType::IMAGE]);
@@ -345,6 +357,9 @@ void SaveHandler::visitLayer(XmlNode* page, const Layer* l, const XojPage& p) {
             link->setAttrib(xoj::xml_attrs::COLOR_STR, getColorStr(l->getColor()).c_str());
             link->setAttrib(xoj::xml_attrs::URL_STR, l->getUrl().c_str());
         }
+    }
+    if (typed.text && !typed.original && typed.layer == l && !isTypedTextInLayer) {
+        visitText(layer, *typed.text, p);
     }
 }
 

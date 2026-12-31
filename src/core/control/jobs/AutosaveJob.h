@@ -46,6 +46,7 @@ private:
     // When the job was created
     UndoRedoHandler::Position position;
     size_t takenBefore;  ///< See XournalView::getTakenCount()
+    TypedText typed;
     fs::path target;
     SaveHandler handler{SaveHandler::AUTOSAVE};  ///< Removes what it wrote, unless that was committed
 };

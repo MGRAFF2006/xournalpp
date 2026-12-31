@@ -22,6 +22,7 @@
 #include <glib.h>         // for GOptionEntry, gchar, G_O...
 #include <libintl.h>      // for bindtextdomain, textdomain
 
+#include "control/CrashHandler.h"  // for keepDamagedRecovery
 #include "control/RecentManager.h"           // for RecentManager
 #include "control/jobs/ExportParameters.h"   // for ExportBackgroundType
 #include "control/jobs/XournalScheduler.h"   // for XournalScheduler
@@ -147,6 +148,9 @@ void checkForEmergencySave(Control* control) {
                         }
                         auto* doc = ctrl->getDocument();
                         doc->lock();
+                        // The loader leaves the path out after errors
+                        const bool isIncomplete = doc->getFilepath().empty() ||
+                                                  (doc->isAttachPdf() && !doc->getPdfDocument().getContent());
                         doc->setFilepath("");
                         if (doc->isAttachPdf()) {
                             doc->setPdfAttributes({}, true);  // Else its name would be proposed for saving
@@ -155,7 +159,25 @@ void checkForEmergencySave(Control* control) {
 
                         // Todo Make sure the document is changed + ask for saving
                         ctrl->getUndoRedoHandler()->addUndoAction(std::make_unique<EmergencySaveRestore>());
-                        deleteFile(file, ctrl->getGtkWindow());
+                        if (!isIncomplete) {
+                            deleteFile(file, ctrl->getGtkWindow());
+                            return;
+                        }
+                        try {
+                            const auto kept = keepDamagedRecovery(file);
+                            XojMsgBox::showMessageToUser(
+                                    ctrl->getGtkWindow(),
+                                    FS(_F("Not everything in the recovery file could be read. In case something is "
+                                          "missing, the file is kept here:\n{1}") %
+                                       kept.u8string()),
+                                    GTK_MESSAGE_WARNING);
+                        } catch (const fs::filesystem_error& e) {
+                            XojMsgBox::showErrorToUser(
+                                    ctrl->getGtkWindow(),
+                                    FS(_F("Not everything in the recovery file could be read. It could not be renamed "
+                                          "and stays here:\n{1}\n{2}") %
+                                       file.u8string() % e.what()));
+                        }
                     });
                 }
             });

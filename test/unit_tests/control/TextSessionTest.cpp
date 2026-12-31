@@ -11,10 +11,13 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
 #include "control/tools/TextSession.h"
+#include "control/xojfile/LoadHandler.h"
+#include "control/xojfile/SaveHandler.h"
 #include "model/Document.h"
 #include "model/DocumentHandler.h"
 #include "model/Layer.h"
@@ -23,6 +26,7 @@
 #include "model/XojPage.h"
 #include "undo/UndoAction.h"
 #include "util/Matrix.h"
+#include "util/PathUtil.h"
 
 class TextSessionTest: public ::testing::Test {
 protected:
@@ -215,4 +219,54 @@ TEST_F(TextSessionTest, FollowsDrawingsWhileEditing) {
     EXPECT_TRUE(session.pageChanged());
     EXPECT_GT(session.getCursorBox(false).minX, before.minX);
     EXPECT_FALSE(session.pageChanged());
+}
+
+class TypedTextTest: public TextSessionTest {
+protected:
+    /// The texts of a recovery file that is written now
+    std::vector<std::string> recover(const TypedText& typed) {
+        const auto file = Util::getTmpDirSubfolder("typed-text") / "recovery.xopp";
+        SaveHandler saver(SaveHandler::AUTOSAVE);
+        saver.setTypedText(typed);
+        saver.prepareSave(&doc, file);
+        saver.saveTo(file);
+        EXPECT_EQ(saver.getErrorMessage(), "");
+        LoadHandler loader;
+        const auto loaded = loader.loadDocument(file);
+        std::vector<std::string> res;
+        for (const auto& e: loaded->getPage(0)->getSelectedLayer()->getElementsView()) {
+            res.push_back(dynamic_cast<const Text*>(e)->getText());
+        }
+        return res;
+    }
+    void SetUp() override { doc.addPage(page); }
+    using Texts = std::vector<std::string>;
+};
+
+TEST_F(TypedTextTest, RecoveryFilesHaveANewText) {
+    add("there", 50, 50);
+    TextSession session(page, std::make_unique<Text>(), Colors::gray);
+    EXPECT_EQ(session.getTypedText().text, nullptr);
+    session.setContent("typing");
+    const auto typed = session.getTypedText();
+    EXPECT_EQ(recover(typed), Texts({"there", "typing"}));
+    EXPECT_EQ(layer->getElementsView().size(), 1) << "the page has to stay as it is";
+    // Editing ended just before the file is written
+    ASSERT_NE(session.finish(doc), nullptr);
+    EXPECT_EQ(recover(typed), Texts({"there", "typing"}));
+}
+
+TEST_F(TypedTextTest, RecoveryFilesHaveAChangedTextOnce) {
+    auto* text = add("old", 50, 50);
+    auto session = edit(text);
+    EXPECT_EQ(session.getTypedText().text, nullptr) << "nothing changed yet";
+    session.setContent("new");
+    const auto typed = session.getTypedText();
+    EXPECT_EQ(recover(typed), Texts({"new"}));
+    EXPECT_EQ(text->getText(), "old");
+    session.setContent("");
+    EXPECT_EQ(recover(session.getTypedText()), Texts());
+    session.setContent("new");
+    const auto undo = session.finish(doc);
+    EXPECT_EQ(recover(typed), Texts({"new"}));
 }
