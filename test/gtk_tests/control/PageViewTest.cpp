@@ -5,6 +5,7 @@
 
 #include "../dialog/GtkTest.h"
 #include "control/Control.h"
+#include "control/actions/ActionDatabase.h"
 #include "control/ToolHandler.h"
 #include "control/jobs/AutosaveJob.h"
 #include "control/layer/LayerController.h"
@@ -476,3 +477,14 @@ class AutosaveWhileTyping: public PageViewTest {
     }
 };
 TEST_F(AutosaveWhileTyping, HasWhatWasTyped) {}
+
+class ShortcutsWithASetsquare: public PageViewTest {
+    void check() override {
+        control->getActionDatabase()->fireChangeActionState(Action::SETSQUARE, true);
+        auto* xournal = window();
+        EXPECT_TRUE(xournal->onKeyPressEvent({GDK_KEY_s, static_cast<GdkModifierType>(0), nullptr})) << "resizes it";
+        EXPECT_FALSE(xournal->onKeyPressEvent({GDK_KEY_s, GDK_CONTROL_MASK, nullptr})) << "is left for saving";
+        control->getActionDatabase()->fireChangeActionState(Action::SETSQUARE, false);
+    }
+};
+TEST_F(ShortcutsWithASetsquare, StillSave) {}

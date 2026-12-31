@@ -163,6 +163,9 @@ auto GeometryToolInputHandler::handleTouchscreen(InputEvent const& event) -> boo
 }
 
 auto GeometryToolInputHandler::keyPressed(KeyEvent const& event) -> bool {
+    if (event.state & GDK_CONTROL_MASK) {
+        return false;  // Ctrl+S saves
+    }
     double xdir = 0;
     double ydir = 0;
     double angle = 0.0;
