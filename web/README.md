@@ -28,5 +28,5 @@ them, or in a browser that is too old, the start page says so.
 
 ## Missing so far
 
-Pictures, stabilizer, curves, axes, setsquare, compass, a list of pages, search. What a file
+Pictures, stabilizer, curves, axes, setsquare, compass, search. What a file
 contains of these is shown and kept.
