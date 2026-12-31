@@ -114,6 +114,8 @@ private:
 
 /// Where a symbolic link leads to in the end, also if there is no file yet. Other paths stay as they are.
 fs::path resolveLinks(fs::path path);
+/// Tells files with different content apart. Empty if the file cannot be read.
+std::string contentHash(const fs::path& file);
 
 [[maybe_unused]] [[nodiscard]] bool isChildOrEquivalent(fs::path const& path, fs::path const& base);
 

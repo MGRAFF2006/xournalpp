@@ -30,6 +30,7 @@
 #include "control/xojfile/SaveHandler.h"
 #include "model/Document.h"
 #include "model/DocumentHandler.h"
+#include "model/XojPage.h"
 #include "util/PathUtil.h"
 
 #include "filesystem.h"
@@ -120,6 +121,36 @@ TEST_F(AttachedPdfTest, WritesItOnlyIfItIsNotThere) {
     const auto opened = loader.loadDocument(note);
     EXPECT_EQ(save(*opened, note), "");
     EXPECT_EQ(fs::last_write_time(pdf), time);
+}
+
+TEST_F(AttachedPdfTest, KeepsAVersionThatAnotherProgramPutThere) {
+    ASSERT_EQ(save(*annotate(makePdf("two.pdf", 2)), folder / "note.xopp"), "");
+    const auto note = folder / "note.xopp", other = folder / "note (other version).xopp";
+    LoadHandler first, second;
+    const auto here = first.loadDocument(note), there = second.loadDocument(note);
+    // The other window, or a sync program, saves a page more
+    there->addPage(std::make_shared<XojPage>(100, 100));
+    EXPECT_EQ(save(*there, note), "");
+    EXPECT_FALSE(fs::exists(other));
+    EXPECT_EQ(save(*here, note), "");
+    EXPECT_EQ(load(note), Pages(2, 2));
+    EXPECT_EQ(load(other), Pages(3, 2));
+    // Saving again is no conflict
+    EXPECT_EQ(save(*here, note), "");
+    EXPECT_FALSE(fs::exists(folder / "note (other version 2).xopp"));
+}
+
+TEST_F(AttachedPdfTest, RecoveryNeedsNoSecondCopyOnDisk) {
+    auto two = annotate(makePdf("two.pdf", 2));
+    const auto note = folder / "note.xopp", recovery = folder / "recovery.xopp";
+    ASSERT_EQ(save(*two, note), "");
+    two->setFilepath(note);
+    EXPECT_EQ(save(*two, recovery, true), "");
+    EXPECT_TRUE(fs::equivalent(folder / "note.xopp.bg.pdf", folder / "recovery.xopp.bg.pdf"));
+    // A new PDF of the note does not reach the recovery file
+    auto three = annotate(makePdf("three.pdf", 3));
+    EXPECT_EQ(save(*three, note), "");
+    EXPECT_EQ(load(recovery), Pages(2, 2));
 }
 
 TEST_F(AttachedPdfTest, StaysWithThePdfThatWasOpened) {

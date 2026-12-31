@@ -46,6 +46,10 @@ public:
     void setPdfAttributes(const fs::path& filename, bool attachToDocument);
     /// Whether the note or its PDF is in this file, which must not be overwritten by something else then
     bool isInUse(const fs::path& file) const;
+    /// What the file of the note contained when it was opened or saved here last
+    void setKnownContent(fs::path file, std::string hash) { known = {std::move(file), std::move(hash)}; }
+    /// Whether another program or window has changed this file since. False for files we never knew.
+    bool isChangedByOthers(const fs::path& file) const;
     bool readPdf(const fs::path& filename, bool initPages, bool attachToDocument,
                  std::unique_ptr<std::string> data = {});
     void resetPdf();
@@ -129,6 +133,7 @@ private:
     fs::path filepath;
     fs::path pdfFilepath;
     bool attachPdf = false;
+    std::pair<fs::path, std::string> known;
 
     Util::PathStorageMode pathStorageMode = Util::PathStorageMode::AS_RELATIVE_PATH;
 

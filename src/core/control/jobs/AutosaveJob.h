@@ -36,6 +36,9 @@ public:
 
     JobType getType() override;
 
+    /// Where the autosave of a note is, or of a new one if the path is empty
+    static auto fileFor(fs::path note) -> fs::path;
+
 private:
     Control* control = nullptr;
     std::string error;

@@ -26,7 +26,7 @@ static fs::path beside(const fs::path& file, const char* suffix) {
 static void writeToDisk(const fs::path& file) {
 #ifndef _WIN32
     const int fd = open(file.c_str(), O_RDONLY);
-    const bool failed = fd < 0 || (fsync(fd) != 0 && errno != EINVAL);  // EINVAL: the file system cannot do it
+    const bool failed = fd < 0 || (fsync(fd) != 0 && errno != EINVAL && errno != ENOTSUP && errno != ENOSYS);  // the file system cannot do it
     const std::error_code reason(errno, std::generic_category());
     if (fd >= 0) {
         close(fd);
@@ -65,13 +65,17 @@ void FileReplacement::flush() {
 }
 
 void FileReplacement::commit() {
+    if (entries.empty()) {
+        return;
+    }
     if (!flushed) {
         flush();
     }
     for (const auto& e: entries) {
         if (e.written) {
             if (const auto status = fs::symlink_status(e.file); fs::is_regular_file(status)) {
-                fs::permissions(*e.written, status.permissions());
+                std::error_code ignored;  // USB sticks and network folders often have none
+                fs::permissions(*e.written, status.permissions(), ignored);
             }
         }
     }
@@ -105,6 +109,11 @@ void FileReplacement::commit() {
         }
         discard();
         throw;
+    }
+    try {
+        writeToDisk(entries.back().file.parent_path());  // the new names
+    } catch (const fs::filesystem_error&) {
+        // All files are complete and in place. Not every system can do this for folders
     }
     std::error_code ignored;
     for (const auto& e: entries) {

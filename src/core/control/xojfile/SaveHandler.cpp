@@ -57,7 +57,12 @@ SaveHandler::~SaveHandler() = default;
 
 void SaveHandler::prepareSave(const Document* doc, const fs::path& path) {
     // What lies beside the note belongs beside the real file
-    const fs::path target = Util::resolveLinks(path);
+    this->target = Util::resolveLinks(path);
+    this->changedByOthers = !forRecovery && doc->isChangedByOthers(target);
+    this->keptVersion.reset();
+    this->recoveredFrom = forRecovery && !doc->getFilepath().empty() ?
+                                  Util::resolveLinks(doc->getFilepath()) += ".bg.pdf" :
+                                  fs::path();
     if (this->root) {
         // cleanup old data
         backgroundImages.clear();
@@ -374,6 +379,14 @@ bool SaveHandler::stagePdf(const Document& doc, const fs::path& filepath) {
         }
         // Another PDF beside a note is never lost, no matter how it came there
         const auto written = files.add(filepath, /*keepOld=*/!forRecovery);
+        if (!recoveredFrom.empty() && hasContent(recoveredFrom, *content)) {
+            // The PDF of the note is the same. It is never written into, so one file can have both names
+            std::error_code failed;
+            fs::create_hard_link(recoveredFrom, written, failed);
+            if (!failed) {
+                return true;
+            }
+        }
         std::ofstream out(written, std::ios::binary);
         out.write(content->data(), static_cast<std::streamsize>(content->size()));
         out.close();
@@ -521,9 +534,36 @@ void SaveHandler::write(const fs::path& path, ProgressListener* listener) {
     }
 }
 
+/// The note as it is on disk now gets another name, with what belongs to it
+static fs::path keepVersion(const fs::path& note) {
+    const auto folder = note.parent_path();
+    const auto stem = note.stem().string();
+    fs::path kept;
+    for (int i = 1; kept.empty() || fs::exists(fs::symlink_status(kept)); ++i) {
+        kept = folder / (stem + " (other version" + (i > 1 ? " " + std::to_string(i) : "") + ")" + note.extension().string());
+    }
+    const auto prefix = note.filename().string() + ".bg";
+    for (const auto& file: fs::directory_iterator(folder)) {
+        const auto name = file.path().filename().string();
+        if (name.starts_with(prefix) && !name.ends_with("~") && file.is_regular_file()) {
+            const auto other = fs::path(kept) += name.substr(note.filename().string().size());
+            std::error_code failed;
+            fs::create_hard_link(file.path(), other, failed);
+            if (failed) {
+                fs::copy_file(file.path(), other);
+            }
+        }
+    }
+    fs::copy_file(note, kept);
+    return kept;
+}
+
 void SaveHandler::commit() {
     try {
         if (this->errorMessage.empty()) {
+            if (this->changedByOthers) {
+                this->keptVersion = keepVersion(this->target);
+            }
             files.commit();
         }
     } catch (const fs::filesystem_error& e) {
@@ -556,6 +596,9 @@ void SaveHandler::writeImages(const fs::path& filepath) {
 }
 
 void SaveHandler::updateDocumentInfo(Document* doc) {
+    if (!forRecovery && errorMessage.empty()) {
+        doc->setKnownContent(target, Util::contentHash(target));
+    }
     for (auto& info: backgroundImages) {
         if (info.newPath) {
             info.image.setFilepath(std::move(info.newPath.value()));

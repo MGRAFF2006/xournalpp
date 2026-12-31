@@ -11,7 +11,6 @@
 #include <string>  // for string
 #include <string_view>
 #include <fstream>  // for ifstream
-#include <iterator>  // for istreambuf_iterator
 #include <utility>  // for move, pair
 
 #include <glib-object.h>  // for g_object_unref, G_TYPE_...
@@ -94,6 +93,7 @@ void Document::clearDocument(bool destroy) {
     freeTreeContentModel();
 
     this->filepath = fs::path{};
+    this->known = {};
     this->pdfFilepath = fs::path{};
 }
 
@@ -109,6 +109,14 @@ void Document::setFilepath(fs::path filepath) { this->filepath = std::move(filep
 auto Document::getFilepath() const -> fs::path { return filepath; }
 
 auto Document::getPdfFilepath() const -> fs::path { return pdfFilepath; }
+
+auto Document::isChangedByOthers(const fs::path& file) const -> bool {
+    if (known.second.empty() || known.first != file) {
+        return false;
+    }
+    std::error_code ignored;
+    return fs::exists(file, ignored) && Util::contentHash(file) != known.second;
+}
 
 auto Document::isInUse(const fs::path& file) const -> bool {
     // Also finds other names of the same file
@@ -350,10 +358,15 @@ auto Document::readPdf(const fs::path& filename, bool initPages, bool attachToDo
 
     if (!data && attachToDocument) {
         // The document keeps an attached PDF itself, whatever happens to the file
+        std::error_code failed;
+        const auto size = fs::file_size(filename, failed);
         std::ifstream in(filename, std::ios::binary);
-        std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        if (in.is_open() && !in.bad()) {
-            data = std::make_unique<std::string>(std::move(content));
+        if (!failed && in) {
+            auto content = std::make_unique<std::string>(size, '\0');
+            // The file can get shorter meanwhile, but not longer: what is read is what the document shows
+            in.read(content->data(), static_cast<std::streamsize>(size));
+            content->resize(static_cast<size_t>(in.gcount()));
+            data = std::move(content);
         }
     }
 
@@ -489,6 +502,7 @@ auto Document::operator=(const Document& doc) -> Document& {
     this->filepath = doc.filepath;
     this->pages = doc.pages;
     this->attachPdf = doc.attachPdf;
+    this->known = doc.known;
     this->pathStorageMode = doc.pathStorageMode;
 
     indexPdfPages();

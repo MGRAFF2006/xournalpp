@@ -12,9 +12,11 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <string>  // for string
 
 #include "BlockingJob.h"  // for BlockingJob
+#include "filesystem.h"  // for path
 
 class Control;
 
@@ -41,6 +43,7 @@ private:
 
 private:
     bool forNewerVersions = false;
+    std::optional<fs::path> keptVersion;
     std::string lastError;
     /// Called after saving, with boolean parameter true on success, false on failure (error)
     std::function<void(bool)> callback;

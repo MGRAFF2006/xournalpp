@@ -197,7 +197,7 @@ TEST_F(PrintDialog, LeavesTheDocumentUsable) {}
 class AutosaveWithTakenElements: public PageViewTest {
     void check() override {
         const auto folder = Util::getTmpDirSubfolder("autosave-test");
-        const auto file = folder / ".note.autosave.xopp";
+        const auto file = AutosaveJob::fileFor(folder / "note.xopp");
         fs::remove(file);
         control->getDocument()->setFilepath(folder / "note.xopp");
         auto* undo = control->getUndoRedoHandler();
@@ -231,7 +231,7 @@ TEST_F(AutosaveWithTakenElements, KeepsTheOldFile) {}
 class AutosaveMeetsChanges: public PageViewTest {
     void check() override {
         const auto folder = Util::getTmpDirSubfolder("autosave-test");
-        const auto file = folder / ".changing.autosave.xopp";
+        const auto file = AutosaveJob::fileFor(folder / "changing.xopp");
         fs::remove(file);
         control->getDocument()->setFilepath(folder / "changing.xopp");
         auto* undo = control->getUndoRedoHandler();
@@ -285,7 +285,7 @@ class AutosaveWithAttachments: public PageViewTest {
         const auto folder = Util::getTmpDirSubfolder("autosave-attachments");
         fs::remove_all(folder);
         fs::create_directories(folder);
-        const auto file = folder / ".note.autosave.xopp";
+        const auto file = AutosaveJob::fileFor(folder / "note.xopp");
         // Files of others that look alike, such as the one that Xournal++ 1.3.8 leaves when it is interrupted
         const std::vector<fs::path> others = {file.string() + ".swap", file.string() + ".recovered.xopp",
                                               file.string() + "~.other", file.string() + ".other"};

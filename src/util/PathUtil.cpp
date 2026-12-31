@@ -1,5 +1,6 @@
 #include "util/PathUtil.h"
 
+#include <memory>
 #include <algorithm>
 #include <array>
 #include <cstdlib>      // for system
@@ -515,6 +516,19 @@ fs::path Util::resolveLinks(fs::path path) {
         path = next.is_absolute() ? next : path.parent_path() / next;
     }
     return path;
+}
+
+auto Util::contentHash(const fs::path& file) -> std::string {
+    std::ifstream in(file, std::ios::binary);
+    if (!in) {
+        return {};
+    }
+    std::unique_ptr<GChecksum, decltype(&g_checksum_free)> sum(g_checksum_new(G_CHECKSUM_SHA256), g_checksum_free);
+    std::array<char, 65536> part{};
+    while (in.read(part.data(), part.size()) || in.gcount() > 0) {
+        g_checksum_update(sum.get(), reinterpret_cast<const guchar*>(part.data()), in.gcount());
+    }
+    return in.bad() ? std::string() : g_checksum_get_string(sum.get());
 }
 
 bool Util::safeRenameFile(fs::path const& from, fs::path const& to) {

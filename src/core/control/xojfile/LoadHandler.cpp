@@ -657,6 +657,8 @@ void LoadHandler::parseXml(std::unique_ptr<xoj::util::InputStream> xmlContentStr
 
 
 auto LoadHandler::loadDocument(fs::path const& filepath) -> std::unique_ptr<Document> {
+    // First, as the file can be replaced while it is read
+    auto hash = Util::contentHash(filepath);
     auto xmlContentStream = openFile(filepath);
     parseXml(std::move(xmlContentStream));
     closeFile();
@@ -674,6 +676,7 @@ auto LoadHandler::loadDocument(fs::path const& filepath) -> std::unique_ptr<Docu
         this->doc->setFilepath("");
     } else {
         this->doc->setFilepath(filepath);
+        this->doc->setKnownContent(Util::resolveLinks(filepath), std::move(hash));
     }
 
     return std::move(this->doc);

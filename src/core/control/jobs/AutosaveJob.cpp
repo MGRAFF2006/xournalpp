@@ -53,6 +53,20 @@ void AutosaveJob::afterRun() {
     XojMsgBox::showErrorToUser(control->getGtkWindow(), msg);
 }
 
+auto AutosaveJob::fileFor(fs::path note) -> fs::path {
+    if (note.empty()) {
+        note = Util::getAutosaveFilepath();
+        Util::clearExtensions(note);
+    } else {
+        note.replace_filename(fs::path(".") += note.filename());
+        Util::clearExtensions(note);
+        // The same note can be open in two windows
+        note += "." + std::to_string(Util::getPid());
+    }
+    note += ".autosave.xopp";
+    return note;
+}
+
 void AutosaveJob::run() {
     Document* doc = control->getDocument();
 
@@ -63,15 +77,7 @@ void AutosaveJob::run() {
         callAfterRun();
         return;
     }
-    auto filepath = doc->getFilepath();
-
-    if (filepath.empty()) {
-        filepath = Util::getAutosaveFilepath();
-    } else {
-        filepath.replace_filename(fs::path(".") += filepath.filename());
-    }
-    Util::clearExtensions(filepath);
-    filepath += ".autosave.xopp";
+    const auto filepath = fileFor(doc->getFilepath());
 
     handler.prepareSave(doc, filepath);
     doc->unlock_shared();
