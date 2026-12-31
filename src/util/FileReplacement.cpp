@@ -37,10 +37,10 @@ static void writeToDisk(const fs::path& file) {
 #endif
 }
 
-fs::path FileReplacement::add(const fs::path& path) {
-    const fs::path file = fs::is_symlink(fs::symlink_status(path)) ? fs::weakly_canonical(path) : path;
-    if (fs::exists(file)) {
-        if (!fs::is_regular_file(file)) {
+fs::path FileReplacement::add(const fs::path& file, bool keepOld) {
+    // A link is replaced itself. What it leads to belongs to others.
+    if (const auto status = fs::symlink_status(file); fs::exists(status) && !fs::is_symlink(status)) {
+        if (!fs::is_regular_file(status)) {
             throw fs::filesystem_error("Not a file", file, std::make_error_code(std::errc::is_a_directory));
         }
         // Renaming would not ask whether it may be changed
@@ -48,25 +48,37 @@ fs::path FileReplacement::add(const fs::path& path) {
             throw fs::filesystem_error("The file is protected", file, std::make_error_code(std::errc::permission_denied));
         }
     }
-    entries.push_back({file, beside(file, ".new~"), std::nullopt});
+    entries.push_back({file, beside(file, ".new~"), keepOld, std::nullopt});
+    flushed = false;
     return *entries.back().written;
 }
 
-void FileReplacement::setAside(const fs::path& file) { entries.push_back({file, std::nullopt, std::nullopt}); }
+void FileReplacement::setAside(const fs::path& file) { entries.push_back({file, std::nullopt, true, std::nullopt}); }
 
-void FileReplacement::commit() {
+void FileReplacement::flush() {
     for (const auto& e: entries) {
         if (e.written) {
-            if (fs::exists(e.file)) {
-                fs::permissions(*e.written, fs::status(e.file).permissions());
-            }
             writeToDisk(*e.written);
+        }
+    }
+    flushed = true;
+}
+
+void FileReplacement::commit() {
+    if (!flushed) {
+        flush();
+    }
+    for (const auto& e: entries) {
+        if (e.written) {
+            if (const auto status = fs::symlink_status(e.file); fs::is_regular_file(status)) {
+                fs::permissions(*e.written, status.permissions());
+            }
         }
     }
     try {
         for (auto& e: entries) {
             const bool last = &e == &entries.back();
-            if (!last && fs::exists(e.file)) {
+            if (!last && fs::exists(fs::symlink_status(e.file))) {
                 const auto old = beside(e.file, ".old~");
                 fs::rename(e.file, old);
                 e.old = old;
@@ -96,8 +108,7 @@ void FileReplacement::commit() {
     }
     std::error_code ignored;
     for (const auto& e: entries) {
-        const bool wasReplaced = e.old && !e.old->empty() && fs::exists(e.file, ignored);
-        if (wasReplaced) {
+        if (e.old && !e.old->empty() && !e.keepOld) {
             fs::remove(*e.old, ignored);
         }
     }

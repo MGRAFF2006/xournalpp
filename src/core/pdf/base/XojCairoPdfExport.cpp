@@ -193,9 +193,28 @@ void XojCairoPdfExport::exportPageLayers(size_t page) {
     }
 }
 
+auto XojCairoPdfExport::hasBackgrounds(const PageRangeVector& range) -> bool {
+    if (exportBackground == EXPORT_BACKGROUND_NONE) {
+        return true;
+    }
+    for (const auto& r: range) {
+        for (size_t i = r.first; i <= r.last && i < doc->getPageCount(); ++i) {
+            const auto page = doc->getPage(i);
+            if (page->getBackgroundType().isPdfPage() && !doc->getPdfPage(page->getPdfPageNr())) {
+                lastError = _("The background PDF is missing. You can export without the background.");
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 auto XojCairoPdfExport::createPdf(fs::path const& file, const PageRangeVector& range, bool progressiveMode) -> bool {
     if (range.empty()) {
         this->lastError = _("No pages to export!");
+        return false;
+    }
+    if (!hasBackgrounds(range)) {
         return false;
     }
 
@@ -242,6 +261,9 @@ auto XojCairoPdfExport::createPdf(fs::path const& file, const PageRangeVector& r
 auto XojCairoPdfExport::createPdf(fs::path const& file, bool progressiveMode) -> bool {
     if (doc->getPageCount() < 1) {
         lastError = _("No pages to export!");
+        return false;
+    }
+    if (!hasBackgrounds({{0, doc->getPageCount() - 1}})) {
         return false;
     }
 

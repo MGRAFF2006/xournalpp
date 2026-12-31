@@ -28,6 +28,10 @@ public:
     virtual bool createPdf(fs::path const& file, const PageRangeVector& range, bool progressiveMode) = 0;
     virtual std::string getLastError() = 0;
 
+    /// Like createPdf(), but a file that is there already stays as it was if anything fails
+    /// @return The error, or an empty text. Without range, all pages are exported.
+    std::string exportTo(fs::path const& file, const PageRangeVector* range, bool progressiveMode);
+
     /**
      * Export without background
      */

@@ -1,16 +1,11 @@
 #include "PopplerGlibDocument.h"
 
-#include <array>     // for array
-#include <fstream>   // for ifstream
 #include <memory>    // for make_shared, unique_ptr
 #include <optional>  // for optional
-#include <string_view>  // for string_view
-#include <system_error>  // for error_code
 
 #include <poppler-document.h>  // for poppler_document_get_n_...
 
 #include "util/PathUtil.h"  // for toUri
-#include "util/i18n.h"      // for _
 
 #include "PopplerGlibPage.h"                  // for PopplerGlibPage
 #include "PopplerGlibPageBookmarkIterator.h"  // for PopplerGlibPageBookmark...
@@ -22,7 +17,7 @@ using std::string;
 
 PopplerGlibDocument::PopplerGlibDocument(): mutex(std::make_shared<std::mutex>()) {}
 
-PopplerGlibDocument::PopplerGlibDocument(const PopplerGlibDocument& doc): document(doc.document), mutex(doc.mutex), contentSize(doc.contentSize) {
+PopplerGlibDocument::PopplerGlibDocument(const PopplerGlibDocument& doc): document(doc.document), mutex(doc.mutex), content(doc.content) {
     if (document) {
         g_object_ref(document);
     }
@@ -47,7 +42,7 @@ void PopplerGlibDocument::assign(XojPdfDocumentInterface* doc) {
     }
 
     mutex = popplerdoc->mutex;
-    contentSize = popplerdoc->contentSize;
+    content = popplerdoc->content;
 }
 
 auto PopplerGlibDocument::equals(XojPdfDocumentInterface* doc) const -> bool {
@@ -63,22 +58,7 @@ auto PopplerGlibDocument::save(fs::path const& file, GError** error) const -> bo
     if (!uri) {
         return false;
     }
-    if (!poppler_document_save(document, uri->c_str(), error)) {
-        return false;
-    }
-    // Poppler does not notice if the disk is full. It copies the PDF, so the size tells.
-    std::error_code failed;
-    if (const auto written = fs::file_size(file, failed); failed || written < contentSize) {
-        g_set_error_literal(error, G_FILE_ERROR, G_FILE_ERROR_NOSPC, _("The file is incomplete. Is the disk full?"));
-        return false;
-    }
-    return true;
-}
-
-/// Size without anything in front of the PDF, which Poppler leaves out
-static uintmax_t sizeOfPdf(std::string_view start, uintmax_t size) {
-    const auto header = start.substr(0, 1024).find("%PDF-");
-    return header == std::string_view::npos ? 0 : size - header;
+    return poppler_document_save(document, uri->c_str(), error);
 }
 
 auto PopplerGlibDocument::load(fs::path const& file, string password, GError** error) -> bool {
@@ -91,13 +71,7 @@ auto PopplerGlibDocument::load(fs::path const& file, string password, GError** e
         g_object_unref(document);
     }
 
-    std::array<char, 1024> start{};
-    std::ifstream in(file, std::ios::binary);
-    in.read(start.data(), start.size());
-    std::error_code failed;
-    const auto size = fs::file_size(file, failed);
-    this->contentSize = failed ? 0 : sizeOfPdf({start.data(), static_cast<size_t>(in.gcount())}, size);
-
+    this->content.reset();
     this->document = poppler_document_new_from_file(uri->c_str(), password.c_str(), error);
 
     return this->document != nullptr;
@@ -108,10 +82,11 @@ auto PopplerGlibDocument::load(std::unique_ptr<std::string> data, string passwor
         g_object_unref(document);
     }
 
-    this->contentSize = sizeOfPdf(*data, data->size());
+    this->content = std::move(data);
+    // Shares the string, which must not go away before Poppler's document
+    using Content = std::shared_ptr<const std::string>;
     GBytes* bytes = g_bytes_new_with_free_func(
-            data->data(), data->size(), [](gpointer d) { delete reinterpret_cast<std::string*>(d); }, data.get());
-    data.release();  // the string will be deleted with the bytes object
+            content->data(), content->size(), [](gpointer d) { delete static_cast<Content*>(d); }, new Content(content));
     this->document = poppler_document_new_from_bytes(bytes, password.c_str(), error);
     g_bytes_unref(bytes);  // a reference is now held by the document
 
@@ -125,6 +100,7 @@ void PopplerGlibDocument::reset() {
         g_object_unref(document);
         document = nullptr;
     }
+    content.reset();
 }
 
 auto PopplerGlibDocument::getPage(size_t page) const -> XojPdfPageSPtr {

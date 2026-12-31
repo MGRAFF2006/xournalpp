@@ -27,11 +27,13 @@ public:
     FileReplacement(const FileReplacement&) = delete;
     FileReplacement& operator=(const FileReplacement&) = delete;
 
-    /// Where to write the new content of a file. A link is followed. A protected file is an error.
-    fs::path add(const fs::path& file);
+    /// Where to write the new content of a file. A protected file is an error. With keepOld, the old one stays as .old~
+    fs::path add(const fs::path& file, bool keepOld = false);
     /// Moves a file away that belongs to what is replaced, but is not to be lost
     void setAside(const fs::path& file);
 
+    /// Waits until the disk has everything. commit() does it if it was not done before.
+    void flush();
     /// Puts all files in their places, the one that was added last at the end. That one is never missing in between.
     void commit();
     /// Removes what was written so far
@@ -41,7 +43,9 @@ private:
     struct Entry {
         fs::path file;
         std::optional<fs::path> written;  ///< Nothing, if the file is only set aside
-        std::optional<fs::path> old;      ///< Where the old file is during commit()
+        bool keepOld = false;
+        std::optional<fs::path> old;  ///< Where the old file is during commit()
     };
     std::vector<Entry> entries;
+    bool flushed = false;
 };

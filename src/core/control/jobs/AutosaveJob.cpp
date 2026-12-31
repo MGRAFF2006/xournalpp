@@ -24,27 +24,6 @@ AutosaveJob::AutosaveJob(Control* control):
 
 AutosaveJob::~AutosaveJob() = default;
 
-auto AutosaveJob::published(const fs::path& attachment) const -> fs::path {
-    // Pictures were written beside the temporary file, the PDF is where it belongs
-    const auto prefix = this->written.string() + ".";
-    const auto name = attachment.string();
-    return name.starts_with(prefix) ? fs::path(this->target.string() + "." + name.substr(prefix.size())) : attachment;
-}
-
-void AutosaveJob::discard() {
-    if (this->written.empty()) {
-        return;
-    }
-    std::error_code ignored;
-    fs::remove(this->written, ignored);
-    const bool pdfIsUsed = fs::exists(this->target, ignored);
-    for (const auto& file: this->attachments) {
-        if (published(file) != file || !pdfIsUsed) {
-            fs::remove(file, ignored);
-        }
-    }
-}
-
 void AutosaveJob::afterRun() {
     control->autosaveFinished();
     auto* undoRedo = control->getUndoRedoHandler();
@@ -52,47 +31,29 @@ void AutosaveJob::afterRun() {
     const auto now = undoRedo->getPosition();
     if (now.document != this->position.document) {
         // It was closed meanwhile
-        discard();
         return;
     }
+    this->error = handler.getErrorMessage();
     if (this->error.empty()) {
         if (xournal->holdsElements() || xournal->getTakenCount() != this->takenBefore) {
             // Some elements were in no layer and may be missing in this file. The one before has them. Try again next time.
-            discard();
             return;
         }
-        std::error_code failed;
-        std::vector<fs::path> beside;
-        for (const auto& file: this->attachments) {
-            beside.push_back(published(file));
-            if (beside.back() != file) {
-                fs::rename(file, beside.back(), failed);
-            }
-            if (failed) {
-                break;
-            }
-        }
-        if (!failed) {
-            fs::rename(this->written, this->target, failed);  // Replaces the one before in one go
-        }
-        if (!failed) {
-            control->setLastAutosaveFile(this->target, std::move(beside));
+        handler.commit();
+        this->error = handler.getErrorMessage();
+        if (this->error.empty()) {
+            control->setLastAutosaveFile(this->target, handler.getAttachments());
             // The file may contain some of the changes since. Then it stands for no revision, so save again next time.
             undoRedo->documentAutosaved(now.steps == this->position.steps ? now.revision :
                                                                             UndoRedoHandler::UNKNOWN_REVISION);
             return;
         }
-        this->error = FS(_F("Could not rename autosave file from \"{1}\" to \"{2}\": {3}") % this->written.u8string() %
-                         this->target.u8string() % failed.message());
     }
-    discard();
     std::string msg = FS(_F("Error while autosaving: {1}") % this->error);
     XojMsgBox::showErrorToUser(control->getGtkWindow(), msg);
 }
 
 void AutosaveJob::run() {
-    SaveHandler handler(/*forRecovery=*/true);
-
     Document* doc = control->getDocument();
 
     doc->lock_shared();
@@ -118,16 +79,12 @@ void AutosaveJob::run() {
     g_message("%s", FS(_F("Autosaving to {1}") % filepath.string()).c_str());
 
     this->target = filepath;
-    this->written = filepath;
-    this->written += u8"~";
-    handler.saveTo(this->written);
+    handler.write(this->target);
 
     doc->lock();
     handler.updateDocumentInfo(doc);
     doc->unlock();
 
-    this->attachments = handler.getAttachments();
-    this->error = handler.getErrorMessage();
     callAfterRun();
 }
 

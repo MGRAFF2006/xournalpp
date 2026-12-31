@@ -14,7 +14,7 @@ BaseExportJob::~BaseExportJob() = default;
 
 auto BaseExportJob::checkOverwriteBackgroundPDF(fs::path const& file) const -> bool {
     try {
-        if (control->getDocument()->isPdfFile(file)) {
+        if (control->getDocument()->isInUse(file)) {
             // If the new file name (with the selected extension) is the previously selected pdf, warn the user
             std::string msg = _("Do not overwrite the background PDF! This will cause errors!");
             XojMsgBox::showErrorToUser(control->getGtkWindow(), msg);

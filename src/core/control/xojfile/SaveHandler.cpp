@@ -1,5 +1,7 @@
 #include "SaveHandler.h"
 
+#include <array>      // for array
+#include <fstream>    // for ifstream, ofstream
 #include <cinttypes>   // for PRIx32
 #include <cstdint>     // for uint32_t
 #include <cstdio>      // for sprintf, size_t
@@ -53,7 +55,9 @@ SaveHandler::SaveHandler(bool forRecovery): forRecovery(forRecovery) {
 
 SaveHandler::~SaveHandler() = default;
 
-void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
+void SaveHandler::prepareSave(const Document* doc, const fs::path& path) {
+    // What lies beside the note belongs beside the real file
+    const fs::path target = Util::resolveLinks(path);
     if (this->root) {
         // cleanup old data
         backgroundImages.clear();
@@ -62,7 +66,6 @@ void SaveHandler::prepareSave(const Document* doc, const fs::path& target) {
     this->firstPdfPageVisited = false;
     this->attachBgId = 1;
     this->attachments.clear();
-    this->pdfFilepath.clear();
 
     root.reset(new XmlNode(TAG_NAMES[TagType::XOURNAL]));
 
@@ -335,32 +338,59 @@ void SaveHandler::addError(std::string message) {
     this->errorMessage += std::move(message);
 }
 
-void SaveHandler::stagePdf(const Document& doc, const fs::path& filepath) {
-    this->attachments.push_back(filepath);
-    std::error_code ignored;
-    if (fs::equivalent(doc.getPdfFilepath(), filepath, ignored) ||
-        (doc.getAttachedCopy() == filepath && fs::exists(filepath, ignored))) {
-        return;  // It is there already
+static bool hasContent(const fs::path& file, const std::string& content) {
+    std::error_code failed;
+    if (fs::file_size(file, failed) != content.size() || failed) {
+        return false;
     }
+    std::ifstream in(file, std::ios::binary);
+    std::array<char, 65536> part{};
+    size_t done = 0;
+    while (in.read(part.data(), part.size()) || in.gcount() > 0) {
+        const auto length = static_cast<size_t>(in.gcount());
+        if (content.compare(done, length, part.data(), length) != 0) {
+            return false;
+        }
+        done += length;
+    }
+    return done == content.size();
+}
+
+bool SaveHandler::stagePdf(const Document& doc, const fs::path& filepath) {
+    this->attachments.push_back(filepath);
+    const auto content = doc.getPdfDocument().getContent();
     try {
-        if (doc.getPdfPageCount() == 0) {
-            // The PDF is missing. One that lies there belongs to another note
-            if (fs::exists(filepath)) {
+        const auto present = fs::symlink_status(filepath);
+        if (!content) {
+            // The PDF is missing. One that lies there belongs to another note, unless it is this one and is damaged
+            std::error_code ignored;
+            if (fs::is_regular_file(present) && !fs::equivalent(filepath, doc.getPdfFilepath(), ignored)) {
                 files.setAside(filepath);
             }
-            return;
+            return true;
         }
-        const auto written = files.add(filepath);
-        this->pdfFilepath = filepath;
-        GError* error = nullptr;
-        if (!doc.getPdfDocument().save(written, &error)) {
-            addError(FS(_F("Could not write background \"{1}\", {2}") % filepath.u8string() %
-                        (error ? error->message : "")));
-            g_clear_error(&error);
+        if (fs::is_regular_file(present) && hasContent(filepath, *content)) {
+            return true;
+        }
+        // Another PDF beside a note is never lost, no matter how it came there
+        const auto written = files.add(filepath, /*keepOld=*/!forRecovery);
+        std::ofstream out(written, std::ios::binary);
+        out.write(content->data(), static_cast<std::streamsize>(content->size()));
+        out.close();
+        if (!out) {
+            throw fs::filesystem_error("The file is incomplete. Is the disk full?", filepath,
+                                       std::make_error_code(std::errc::io_error));
         }
     } catch (const fs::filesystem_error& e) {
+        if (forRecovery) {
+            // The notes are more important
+            files.discard();
+            attachments.clear();
+            return false;
+        }
         addError(FS(_F("Could not write background \"{1}\", {2}") % filepath.u8string() % e.what()));
     }
+    return true;
 }
 
 void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, int id, const fs::path& target) {
@@ -387,19 +417,15 @@ void SaveHandler::visitPage(XmlNode* root, ConstPageRef p, const Document* doc, 
         if (!firstPdfPageVisited) {
             firstPdfPageVisited = true;
 
-            // For recovery, no copy is needed of a PDF that is on disk, nor can a missing one be attached
-            const auto pdf = forRecovery ? doc->getPdfFile() : doc->getPdfFilepath();
-            std::error_code ignored;
-            const bool refer = forRecovery && (doc->getPdfPageCount() == 0 ||
-                                               (pdf.is_absolute() && fs::is_regular_file(pdf, ignored)));
-            if (doc->isAttachPdf() && !refer) {
+            // For recovery, the path has to do if the PDF is missing or cannot be written
+            if (doc->isAttachPdf() && (!forRecovery || doc->getPdfDocument().getContent()) &&
+                stagePdf(*doc, fs::path(target) += ".bg.pdf")) {
                 background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ATTACH]);
                 background->setAttrib(xoj::xml_attrs::FILENAME_STR, "bg.pdf");
-                stagePdf(*doc, fs::path(target) += ".bg.pdf");
             } else {
                 // "absolute" just means path. For backward compatibility, it is hard to change the word
                 background->setAttrib(xoj::xml_attrs::DOMAIN_STR, Domain::NAMES[Domain::ABSOLUTE]);
-                auto normalizedPath = Util::normalizeAssetPath(pdf, target.parent_path(),
+                auto normalizedPath = Util::normalizeAssetPath(doc->getPdfFilepath(), target.parent_path(),
                                                                doc->getPathStorageMode());
                 background->setAttrib(xoj::xml_attrs::FILENAME_STR, normalizedPath.c_str());
             }
@@ -467,13 +493,17 @@ void SaveHandler::writeBackgroundName(XmlNode* background, ConstPageRef p) {
     }
 }
 
-void SaveHandler::saveTo(const fs::path& filepath, ProgressListener* listener) {
-    if (!this->errorMessage.empty() && !this->forRecovery) {
-        files.discard();
+void SaveHandler::saveTo(const fs::path& path, ProgressListener* listener) {
+    write(path, listener);
+    commit();
+}
+
+void SaveHandler::write(const fs::path& path, ProgressListener* listener) {
+    if (!this->errorMessage.empty()) {
         return;  // Without its PDF, the note must not replace the one before
     }
-    const std::string before = std::exchange(this->errorMessage, {});
     try {
+        const fs::path filepath = Util::resolveLinks(path);
         writeImages(filepath);
         // The note comes last, so that it is there at any time
         GzOutputStream out(files.add(filepath));
@@ -483,7 +513,16 @@ void SaveHandler::saveTo(const fs::path& filepath, ProgressListener* listener) {
         }
         if (!out.getLastError().empty()) {
             addError(out.getLastError());
+        } else {
+            files.flush();
         }
+    } catch (const fs::filesystem_error& e) {
+        addError(e.what());
+    }
+}
+
+void SaveHandler::commit() {
+    try {
         if (this->errorMessage.empty()) {
             files.commit();
         }
@@ -491,9 +530,6 @@ void SaveHandler::saveTo(const fs::path& filepath, ProgressListener* listener) {
         addError(e.what());
     }
     files.discard();
-    if (!before.empty()) {
-        addError(before);
-    }
 }
 
 void SaveHandler::saveTo(OutputStream* out, ProgressListener* listener) {
@@ -520,9 +556,6 @@ void SaveHandler::writeImages(const fs::path& filepath) {
 }
 
 void SaveHandler::updateDocumentInfo(Document* doc) {
-    if (!forRecovery && !pdfFilepath.empty() && errorMessage.empty()) {
-        doc->setAttachedCopy(pdfFilepath);
-    }
     for (auto& info: backgroundImages) {
         if (info.newPath) {
             info.image.setFilepath(std::move(info.newPath.value()));

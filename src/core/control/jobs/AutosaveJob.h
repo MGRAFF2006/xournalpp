@@ -17,6 +17,7 @@
 
 #include "Job.h"  // for Job, JobType
 #include "filesystem.h"  // for path
+#include "control/xojfile/SaveHandler.h"  // for SaveHandler
 #include "undo/UndoRedoHandler.h"  // for UndoRedoHandler
 
 class Control;
@@ -32,8 +33,6 @@ protected:
 public:
     void run() override;
     void afterRun() override;
-    /// Instead of afterRun(), if there is no time for it any more
-    void discard();
 
     JobType getType() override;
 
@@ -45,9 +44,5 @@ private:
     UndoRedoHandler::Position position;
     size_t takenBefore;  ///< See XournalView::getTakenCount()
     fs::path target;
-    fs::path written;
-    std::vector<fs::path> attachments;  ///< As they were written
-
-    /// Where an attachment belongs in the end
-    auto published(const fs::path& attachment) const -> fs::path;
+    SaveHandler handler{/*forRecovery=*/true};  ///< Removes what it wrote, unless that was committed
 };

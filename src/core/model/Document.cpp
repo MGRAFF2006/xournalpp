@@ -10,6 +10,8 @@
 #include <sstream>
 #include <string>  // for string
 #include <string_view>
+#include <fstream>  // for ifstream
+#include <iterator>  // for istreambuf_iterator
 #include <utility>  // for move, pair
 
 #include <glib-object.h>  // for g_object_unref, G_TYPE_...
@@ -92,7 +94,6 @@ void Document::clearDocument(bool destroy) {
     freeTreeContentModel();
 
     this->filepath = fs::path{};
-    this->attachedCopy.reset();
     this->pdfFilepath = fs::path{};
 }
 
@@ -109,16 +110,13 @@ auto Document::getFilepath() const -> fs::path { return filepath; }
 
 auto Document::getPdfFilepath() const -> fs::path { return pdfFilepath; }
 
-auto Document::getPdfFile() const -> fs::path {
-    std::error_code ignored;
-    return attachedCopy && fs::is_regular_file(*attachedCopy, ignored) ? *attachedCopy : pdfFilepath;
-}
-
-auto Document::isPdfFile(const fs::path& file) const -> bool {
-    auto same = [&file](const fs::path& pdf) {
-        return !pdf.empty() && fs::exists(pdf) && fs::weakly_canonical(file) == fs::weakly_canonical(pdf);
+auto Document::isInUse(const fs::path& file) const -> bool {
+    // Also finds other names of the same file
+    auto same = [&file](const fs::path& used) {
+        std::error_code ignored;
+        return !used.empty() && fs::equivalent(file, used, ignored);
     };
-    return same(pdfFilepath) || (attachedCopy && same(*attachedCopy));
+    return same(filepath) || same(pdfFilepath) || (attachPdf && same(Util::resolveLinks(filepath) += ".bg.pdf"));
 }
 
 auto Document::createSaveFoldername(const fs::path& lastSavePath) const -> fs::path {
@@ -344,12 +342,20 @@ void Document::updateIndexPageNumbers() {
 void Document::setPdfAttributes(const fs::path& filename, bool attachToDocument) {
     this->pdfFilepath = filename;
     this->attachPdf = attachToDocument;
-    this->attachedCopy.reset();
 }
 
 auto Document::readPdf(const fs::path& filename, bool initPages, bool attachToDocument,
                        std::unique_ptr<std::string> data) -> bool {
     GError* popplerError = nullptr;
+
+    if (!data && attachToDocument) {
+        // The document keeps an attached PDF itself, whatever happens to the file
+        std::ifstream in(filename, std::ios::binary);
+        std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        if (in.is_open() && !in.bad()) {
+            data = std::make_unique<std::string>(std::move(content));
+        }
+    }
 
     lock();
 
@@ -376,7 +382,6 @@ auto Document::readPdf(const fs::path& filename, bool initPages, bool attachToDo
 
     this->pdfFilepath = filename;
     this->attachPdf = attachToDocument;
-    this->attachedCopy.reset();
     lastError = "";
 
     if (initPages) {
@@ -484,7 +489,6 @@ auto Document::operator=(const Document& doc) -> Document& {
     this->filepath = doc.filepath;
     this->pages = doc.pages;
     this->attachPdf = doc.attachPdf;
-    this->attachedCopy = doc.attachedCopy;
     this->pathStorageMode = doc.pathStorageMode;
 
     indexPdfPages();

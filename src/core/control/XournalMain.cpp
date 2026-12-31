@@ -147,6 +147,9 @@ void throwIfMissingPdfFileName(const LoadHandler& loader) {
                 FS(_F("The background file \"{1}\" could not be found. It might have been moved, renamed or deleted.") %
                    loader.getMissingPdfFilename().u8string())};
     }
+    if (loader.isAttachedPdfMissing()) {
+        throw std::runtime_error{_("The attached background PDF could not be found.")};
+    }
 }
 
 auto loadDocumentOrExit(const fs::path& filename, ExportBackgroundType exportBackground) -> std::unique_ptr<Document> {
@@ -215,6 +218,10 @@ auto saveDoc(fs::path infile, fs::path outfile) -> int {
         std::exit(-2);
     }
     const fs::path out = fs::absolute(outfile);
+    if (newDoc->isInUse(out)) {
+        std::cerr << _("Do not overwrite the background PDF! This will cause errors!") << std::endl;
+        std::exit(-3);
+    }
     saver.prepareSave(newDoc.get(), out);
     saver.saveTo(out);
 

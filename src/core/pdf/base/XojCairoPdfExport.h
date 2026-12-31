@@ -43,6 +43,8 @@ public:
     void setExportBackground(ExportBackgroundType exportBackground) override;
 
 private:
+    /// Whether the PDF behind these pages is there, if it is to be exported. Sets the error.
+    bool hasBackgrounds(const PageRangeVector& range);
     bool startPdf(const fs::path& file, bool exportOutline);
 #if CAIRO_VERSION >= CAIRO_VERSION_ENCODE(1, 16, 0)
     /**

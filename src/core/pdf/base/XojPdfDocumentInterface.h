@@ -35,6 +35,8 @@ public:
     virtual bool load(fs::path const& file, std::string password, GError** error) = 0;
     virtual bool load(std::unique_ptr<std::string> data, std::string password, GError** error) = 0;
     virtual bool isLoaded() const = 0;
+    /// The PDF itself, if it was loaded from memory, or null
+    virtual std::shared_ptr<const std::string> getContent() const = 0;
     virtual void reset() = 0;
 
     virtual XojPdfPageSPtr getPage(size_t page) const = 0;

@@ -112,6 +112,9 @@ private:
 [[maybe_unused]] [[nodiscard]] fs::path fromGFilename(const char* path);
 [[maybe_unused]] [[nodiscard]] GFilename toGFilename(fs::path const& path);
 
+/// Where a symbolic link leads to in the end, also if there is no file yet. Other paths stay as they are.
+fs::path resolveLinks(fs::path path);
+
 [[maybe_unused]] [[nodiscard]] bool isChildOrEquivalent(fs::path const& path, fs::path const& base);
 
 [[maybe_unused]] bool safeRenameFile(fs::path const& from, fs::path const& to);

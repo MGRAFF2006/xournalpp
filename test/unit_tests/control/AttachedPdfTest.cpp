@@ -9,6 +9,7 @@
  * @license GNU GPLv2 or later
  */
 
+#include <chrono>
 #include <cstdint>
 #include <fstream>
 #include <memory>
@@ -97,31 +98,68 @@ TEST_F(AttachedPdfTest, ReplacesAnotherNoteWithItsPdf) {
     EXPECT_EQ(load(note), Pages(2, 2));
     EXPECT_EQ(save(*three, note), "");
     EXPECT_EQ(load(note), Pages(3, 3));
-    EXPECT_EQ(files(), 4);
+    EXPECT_EQ(content(folder / "note.xopp.bg.pdf.old~"), content(folder / "two.pdf")) << "kept, just in case";
+    EXPECT_EQ(files(), 5);
 }
 
-TEST_F(AttachedPdfTest, WritesItOnlyOnce) {
+TEST_F(AttachedPdfTest, WritesItOnlyIfItIsNotThere) {
     const auto source = makePdf("two.pdf", 2);
     auto doc = annotate(source);
     const auto note = folder / "note.xopp", pdf = folder / "note.xopp.bg.pdf";
     EXPECT_EQ(save(*doc, note), "");
-    // Would be overwritten
-    std::ofstream(pdf, std::ios::app) << "% mark";
-    const auto before = content(pdf);
+    const auto time = fs::last_write_time(pdf) - std::chrono::hours(1);
+    fs::last_write_time(pdf, time);
     EXPECT_EQ(save(*doc, note), "");
-    EXPECT_EQ(content(pdf), before);
-    EXPECT_EQ(doc->getPdfFilepath(), source) << "protects it from an export over it";
-    // The note that was saved under another name keeps its own
+    EXPECT_EQ(fs::last_write_time(pdf), time);
+    // The note under another name has its own
     const auto other = folder / "other.xopp";
     EXPECT_EQ(save(*doc, other), "");
     EXPECT_EQ(load(other), Pages(2, 2));
-    EXPECT_EQ(content(pdf), before);
-    // Opened again, it already is the file beside the note
+    EXPECT_EQ(fs::last_write_time(pdf), time);
     LoadHandler loader;
     const auto opened = loader.loadDocument(note);
     EXPECT_EQ(save(*opened, note), "");
-    EXPECT_EQ(content(pdf), before);
+    EXPECT_EQ(fs::last_write_time(pdf), time);
 }
+
+TEST_F(AttachedPdfTest, StaysWithThePdfThatWasOpened) {
+    const auto source = makePdf("two.pdf", 2);
+    auto doc = annotate(source);
+    const auto note = folder / "note.xopp", pdf = folder / "note.xopp.bg.pdf";
+    ASSERT_EQ(save(*doc, note), "");
+    const auto own = content(pdf);
+    // Somebody replaces both files
+    const auto three = content(makePdf("three.pdf", 3));
+    std::ofstream(source, std::ios::binary) << three;
+    std::ofstream(pdf, std::ios::binary) << three;
+    EXPECT_EQ(save(*doc, note), "");
+    EXPECT_EQ(load(note), Pages(2, 2));
+    EXPECT_EQ(content(pdf), own);
+    EXPECT_EQ(content(folder / "note.xopp.bg.pdf.old~"), three) << "not lost either";
+}
+
+#ifndef _WIN32
+TEST_F(AttachedPdfTest, LinksToNotesKeepNoteAndPdfTogether) {
+    auto two = annotate(makePdf("two.pdf", 2)), three = annotate(makePdf("three.pdf", 3));
+    fs::create_directories(folder / "real");
+    const auto real = folder / "real" / "note.xopp", link = folder / "link.xopp";
+    ASSERT_EQ(save(*two, real), "");
+    fs::create_symlink(fs::path("real") / "note.xopp", link);
+    EXPECT_EQ(load(link), Pages(2, 2));
+    EXPECT_EQ(save(*three, link), "");
+    EXPECT_TRUE(fs::is_symlink(link));
+    EXPECT_EQ(load(link), Pages(3, 3));
+    EXPECT_EQ(load(real), Pages(3, 3));
+
+    // A link where the PDF belongs leads to a PDF of somebody else
+    const auto foreign = makePdf("foreign.pdf", 1), other = folder / "other.xopp";
+    const auto before = content(foreign);
+    fs::create_symlink(foreign, folder / "other.xopp.bg.pdf");
+    EXPECT_EQ(save(*two, other), "");
+    EXPECT_EQ(load(other), Pages(2, 2));
+    EXPECT_EQ(content(foreign), before);
+}
+#endif
 
 TEST_F(AttachedPdfTest, ANameWithoutExtensionDoesNotTouchTheOneWith) {
     auto two = annotate(makePdf("two.pdf", 2)), three = annotate(makePdf("three.pdf", 3));
@@ -205,14 +243,16 @@ TEST_F(AttachedPdfTest, AMissingPdfStaysMissingUnderAnotherName) {
     EXPECT_EQ(content(folder / "other.xopp.bg.pdf.old~"), content(folder / "three.pdf"));
 }
 
-TEST_F(AttachedPdfTest, RecoveryRefersToThePdfOnDisk) {
+TEST_F(AttachedPdfTest, RecoveryHasTheRightPdfAndKeepsItAttached) {
     auto two = annotate(makePdf("two.pdf", 2)), three = annotate(makePdf("three.pdf", 3));
     const auto recovery = folder / "recovery.xopp";
     EXPECT_EQ(save(*two, recovery, true), "");
     EXPECT_EQ(load(recovery), Pages(2, 2));
     EXPECT_EQ(save(*three, recovery, true), "");
     EXPECT_EQ(load(recovery), Pages(3, 3));
-    EXPECT_EQ(files(), 3);
+    EXPECT_EQ(files(), 4);
+    LoadHandler loader;
+    EXPECT_TRUE(loader.loadDocument(recovery)->isAttachPdf());
 }
 
 TEST_F(AttachedPdfTest, RecoveryPrefersTheCopyBesideTheNote) {
@@ -231,8 +271,10 @@ TEST_F(AttachedPdfTest, ExportsNeverOverwriteThePdfOfTheNote) {
     auto doc = annotate(source);
     const auto note = folder / "note.xopp", pdf = folder / "note.xopp.bg.pdf";
     ASSERT_EQ(save(*doc, note), "");
-    const auto before = content(pdf);
-    for (const auto& forbidden: {source, pdf}) {
+    doc->setFilepath(note);
+    fs::create_hard_link(pdf, folder / "same.pdf");
+    for (const auto& forbidden: {source, pdf, folder / "same.pdf", note}) {
+        const auto before = content(forbidden);
         EXPECT_THROW(ExportHelper::exportPdf(doc.get(), forbidden, "1", nullptr, EXPORT_BACKGROUND_ALL, false,
                                              PdfExportBackend::DEFAULT),
                      std::exception);
@@ -255,6 +297,23 @@ TEST_F(AttachedPdfTest, ExportsAPdfThatIsInNoFile) {
     Document exported(&handler);
     EXPECT_TRUE(exported.readPdf(folder / "out.pdf", true, false));
     EXPECT_EQ(exported.getPdfPageCount(), 2);
+}
+
+TEST_F(AttachedPdfTest, ExportWithoutThePdfFailsAndKeepsTheOldExport) {
+    auto two = annotate(makePdf("two.pdf", 2));
+    const auto note = folder / "note.xopp", out = folder / "out.pdf";
+    ASSERT_EQ(save(*two, note), "");
+    fs::remove(folder / "note.xopp.bg.pdf");
+    std::ofstream(out) << "exported before";
+    LoadHandler loader;
+    const auto missing = loader.loadDocument(note);
+    EXPECT_THROW(ExportHelper::exportPdf(missing.get(), out, nullptr, nullptr, EXPORT_BACKGROUND_ALL, false,
+                                         PdfExportBackend::DEFAULT),
+                 std::exception);
+    EXPECT_EQ(content(out), "exported before");
+    ExportHelper::exportPdf(missing.get(), out, nullptr, nullptr, EXPORT_BACKGROUND_NONE, false,
+                            PdfExportBackend::DEFAULT);
+    EXPECT_NE(content(out), "exported before");
 }
 
 TEST_F(AttachedPdfTest, RecoveryNeverTakesThePdfOfAnotherNote) {

@@ -96,6 +96,17 @@ TEST_F(FileReplacementTest, LeavesFilesWithSimilarNamesAlone) {
     EXPECT_EQ(count(), 4);
 }
 
+TEST_F(FileReplacementTest, KeepsTheOldFileIfAsked) {
+    const auto a = folder / "a", b = folder / "b";
+    put(a, "old");
+    FileReplacement files;
+    put(files.add(a, /*keepOld=*/true), "new");
+    put(files.add(b), "note");
+    files.commit();
+    EXPECT_EQ(get(a), "new");
+    EXPECT_EQ(get(folder / "a.old~"), "old");
+}
+
 TEST_F(FileReplacementTest, KeepsWhatIsSetAside) {
     const auto a = folder / "a", b = folder / "b";
     put(a, "of another note");
@@ -108,15 +119,18 @@ TEST_F(FileReplacementTest, KeepsWhatIsSetAside) {
 }
 
 #ifndef _WIN32
-TEST_F(FileReplacementTest, FollowsLinksAndRespectsProtection) {
+TEST_F(FileReplacementTest, ReplacesLinksAndRespectsProtection) {
     const auto real = folder / "real", link = folder / "link";
     put(real, "old");
     fs::create_symlink(real, link);
     FileReplacement files;
     put(files.add(link), "new");
     files.commit();
-    EXPECT_TRUE(fs::is_symlink(link));
-    EXPECT_EQ(get(real), "new");
+    EXPECT_FALSE(fs::is_symlink(link));
+    EXPECT_EQ(get(link), "new");
+    EXPECT_EQ(get(real), "old");
+    fs::create_symlink(folder / "nowhere", folder / "open");
+    EXPECT_EQ(Util::resolveLinks(folder / "open"), folder / "nowhere");
 
     fs::permissions(real, fs::perms::owner_read);
     if (!std::ofstream(real, std::ios::app)) {  // root may write anyway

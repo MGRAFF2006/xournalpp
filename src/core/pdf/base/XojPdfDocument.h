@@ -43,6 +43,7 @@ public:
     bool load(fs::path const& file, std::string password, GError** error) override;
     bool load(std::unique_ptr<std::string> data, std::string password, GError** error) override;
     bool isLoaded() const override;
+    std::shared_ptr<const std::string> getContent() const override;
     void reset() override;
 
     XojPdfPageSPtr getPage(size_t page) const override;

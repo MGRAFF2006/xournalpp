@@ -16,7 +16,6 @@
 #include <cstddef>        // for size_t
 #include <memory>         // for unique_ptr
 #include <shared_mutex>   // for shared_mutex
-#include <optional>       // for optional
 #include <string>         // for string
 #include <unordered_map>  // for unordered_map
 #include <vector>         // for vector
@@ -45,13 +44,8 @@ public:
     enum DocumentType { XOPP, XOJ, PDF };
 
     void setPdfAttributes(const fs::path& filename, bool attachToDocument);
-    /// The file beside the note that is known to hold a copy of the present PDF
-    const std::optional<fs::path>& getAttachedCopy() const { return attachedCopy; }
-    void setAttachedCopy(fs::path file) { attachedCopy = std::move(file); }
-    /// Where to read the PDF from: the copy beside the note, if there is one, as the original can change
-    fs::path getPdfFile() const;
-    /// Whether the PDF is in this file, which must not be overwritten then. Throws filesystem_error.
-    bool isPdfFile(const fs::path& file) const;
+    /// Whether the note or its PDF is in this file, which must not be overwritten by something else then
+    bool isInUse(const fs::path& file) const;
     bool readPdf(const fs::path& filename, bool initPages, bool attachToDocument,
                  std::unique_ptr<std::string> data = {});
     void resetPdf();
@@ -135,7 +129,6 @@ private:
     fs::path filepath;
     fs::path pdfFilepath;
     bool attachPdf = false;
-    std::optional<fs::path> attachedCopy;
 
     Util::PathStorageMode pathStorageMode = Util::PathStorageMode::AS_RELATIVE_PATH;
 

@@ -90,7 +90,12 @@ bool QPdfExport::overlayAndSave(const fs::path& saveDestination, std::stringstre
         overlay.processMemoryFile("overlay", overlaydata.data(), overlaydata.length());
 
         QPDF background;
-        background.processFile(char_cast(doc->getPdfFile().u8string().c_str()));  // TODO: UTF8 is ok?
+        const auto content = doc->getPdfDocument().getContent();
+        if (content) {
+            background.processMemoryFile("background", content->data(), content->size());
+        } else {
+            background.processFile(char_cast(doc->getPdfFilepath().u8string().c_str()));  // TODO: UTF8 is ok?
+        }
 
         reorderBackgrounds(background, outputPageInfos);
 

@@ -509,6 +509,14 @@ auto Util::isChildOrEquivalent(fs::path const& path, fs::path const& base) -> bo
     return !relativePath.empty() && *std::begin(relativePath) != "..";
 }
 
+fs::path Util::resolveLinks(fs::path path) {
+    for (int i = 0; i < 40 && fs::is_symlink(fs::symlink_status(path)); ++i) {
+        const auto next = fs::read_symlink(path);
+        path = next.is_absolute() ? next : path.parent_path() / next;
+    }
+    return path;
+}
+
 bool Util::safeRenameFile(fs::path const& from, fs::path const& to) {
     if (!fs::is_regular_file(from)) {
         return false;

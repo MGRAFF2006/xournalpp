@@ -13,9 +13,7 @@ XojPdfExportFactory::~XojPdfExportFactory() = default;
 
 auto XojPdfExportFactory::createExport(const Document* doc, ProgressListener* listener, PdfExportBackend backend)
         -> std::unique_ptr<XojPdfExport> {
-    // QPDF reads the file. A PDF from a package may be in none.
-    std::error_code ignored;
-    if (fs::is_regular_file(doc->getPdfFile(), ignored)) {
+    if (doc->getPdfPageCount() > 0) {
         switch (backend) {
             case PdfExportBackend::DEFAULT:  // fallback to qpdf/podofo/mupdf/cairo in that order
 #ifdef ENABLE_QPDF

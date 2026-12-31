@@ -54,6 +54,10 @@ public:
      * After an error, the files that were there before are unchanged.
      */
     void saveTo(const fs::path& filepath, ProgressListener* listener = nullptr);
+    /// The two halves of saveTo(): everything is written beside the old files, and then takes their places.
+    /// Without commit(), the old files stay.
+    void write(const fs::path& filepath, ProgressListener* listener = nullptr);
+    void commit();
     /// Writes only the XML
     void saveTo(OutputStream* out, ProgressListener* listener = nullptr);
     /// Update document information. Requires write access to the Document.
@@ -75,7 +79,7 @@ protected:
     virtual void visitStrokeExtended(XmlPointNode* stroke, const Stroke* s);
 
     void addError(std::string message);
-    void stagePdf(const Document& doc, const fs::path& filepath);
+    bool stagePdf(const Document& doc, const fs::path& filepath);
     void writeImages(const fs::path& filepath);
     virtual void writeHeader();
     /// Called once all pages are visited
@@ -100,6 +104,5 @@ protected:
     std::vector<ImageInfo> backgroundImages{};
     std::vector<fs::path> attachments;
     bool forRecovery;
-    fs::path pdfFilepath;  ///< Where a new attached PDF belongs
     FileReplacement files;
 };

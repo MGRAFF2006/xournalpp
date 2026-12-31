@@ -184,7 +184,6 @@ Control::~Control() {
     deleteLastAutosaveFile();
     this->scheduler->stop();
     if (this->autosave) {
-        this->autosave->discard();
         this->autosave->deleteJob();
         autosaveFinished();
     }

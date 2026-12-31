@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include <cstdint>  // for uintmax_t
 #include <cstddef>  // for size_t
 #include <memory>
 #include <mutex>
@@ -42,6 +41,7 @@ public:
     bool load(fs::path const& filepath, std::string password, GError** error) override;
     bool load(std::unique_ptr<std::string> data, std::string password, GError** error) override;
     bool isLoaded() const override;
+    std::shared_ptr<const std::string> getContent() const override { return content; }
     void reset() override;
 
     XojPdfPageSPtr getPage(size_t page) const override;
@@ -51,5 +51,5 @@ public:
 private:
     PopplerDocument* document = nullptr;
     std::shared_ptr<std::mutex> mutex;
-    uintmax_t contentSize = 0;  ///< Of the PDF as it was loaded, or 0 if unknown
+    std::shared_ptr<const std::string> content;
 };

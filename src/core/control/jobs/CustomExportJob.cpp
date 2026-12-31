@@ -64,11 +64,12 @@ void CustomExportJob::run() {
 
         pdfe->setExportBackground(parameters->backgroundType);
 
-        if (testFilepath(this->filepath) &&
-            !pdfe->createPdf(this->filepath, parameters->pageRanges, parameters->progressiveMode)) {
-            this->errorMsg = pdfe->getLastError();
+        if (testFilepath(this->filepath)) {
+            this->lastError = pdfe->exportTo(this->filepath, &parameters->pageRanges, parameters->progressiveMode);
         }
-
+        if (!this->lastError.empty()) {
+            callAfterRun();
+        }
     } else {
         exportGraphics();
     }

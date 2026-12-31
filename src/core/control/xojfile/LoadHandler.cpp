@@ -539,7 +539,7 @@ void LoadHandler::logError(const std::string& error) {
 
 
 auto LoadHandler::openFile(fs::path const& filepath) -> std::unique_ptr<xoj::util::InputStream> {
-    this->xournalFilepath = filepath;
+    this->xournalFilepath = Util::resolveLinks(filepath);  // The PDF and pictures lie beside the real file
     int zipError = 0;
     this->zipFp = zip_wrapper{zip_open(char_cast(filepath.u8string().c_str()), ZIP_RDONLY, &zipError)};
 

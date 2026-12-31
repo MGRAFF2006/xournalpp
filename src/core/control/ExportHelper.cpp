@@ -1,7 +1,8 @@
 #include "ExportHelper.h"
 
 #include <algorithm>  // for max
-#include <memory>     // for unique_ptr, allocator
+#include <memory>
+#include <optional>     // for unique_ptr, allocator
 #include <stdexcept>  // for invalid_argument, runtime_error
 #include <string>     // for string
 
@@ -67,30 +68,20 @@ void exportPdf(Document* doc, const fs::path& output, const char* range, const c
     std::unique_ptr<XojPdfExport> pdfe = XojPdfExportFactory::createExport(doc, nullptr, backend);
     pdfe->setExportBackground(exportBackground);
 
-    // Check if we're trying to overwrite the background PDF file
-    try {
-        if (doc->isPdfFile(output)) {
-            throw std::invalid_argument{_("Do not overwrite the background PDF! This will cause errors!")};
-        }
-    } catch (const fs::filesystem_error& fe) {
-        throw std::runtime_error{FS(_F("The check for overwriting the background failed with: {1}") % fe.what())};
+    // Check if we're trying to overwrite the note or its background PDF
+    if (doc->isInUse(output)) {
+        throw std::invalid_argument{_("Do not overwrite the background PDF! This will cause errors!")};
     }
-
-    bool exportSuccess = 0;  // Return of the export job
 
     pdfe->setLayerRange(layerRange);
 
+    std::optional<PageRangeVector> exportRange;
     if (range) {
-        // Parse the range
-        PageRangeVector exportRange = ElementRange::parse(range, doc->getPageCount());
-        // Do the export
-        exportSuccess = pdfe->createPdf(output, exportRange, progressiveMode);
-    } else {
-        exportSuccess = pdfe->createPdf(output, progressiveMode);
+        exportRange = ElementRange::parse(range, doc->getPageCount());
     }
-
-    if (!exportSuccess) {
-        throw std::runtime_error{pdfe->getLastError()};
+    const auto error = pdfe->exportTo(output, exportRange ? &*exportRange : nullptr, progressiveMode);
+    if (!error.empty()) {
+        throw std::runtime_error{error};
     }
 
     g_message("%s", _("PDF file successfully created"));
