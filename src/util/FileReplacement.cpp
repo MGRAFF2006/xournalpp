@@ -137,6 +137,27 @@ void FileReplacement::commit() {
     writeToDisk(folder.empty() ? fs::path(".") : folder, /*isFolder=*/true);  // the new names
 }
 
+void FileReplacement::releaseLinks(const fs::path& file) {
+    std::error_code failed;
+    if (!fs::is_regular_file(fs::symlink_status(file, failed))) {
+        return;
+    }
+    const auto folder = file.parent_path();
+    std::vector<fs::path> links;
+    for (fs::directory_iterator it(folder.empty() ? fs::path(".") : folder, failed), end; !failed && it != end;
+         it.increment(failed)) {
+        std::error_code ignored;
+        if (it->is_symlink(ignored) && fs::equivalent(it->path(), file, ignored)) {
+            links.push_back(it->path());
+        }
+    }
+    for (const auto& link: links) {
+        FileReplacement own;
+        fs::copy_file(file, own.add(link));
+        own.commit();
+    }
+}
+
 void FileReplacement::discard() noexcept {
     std::error_code ignored;
     for (const auto& e: entries) {

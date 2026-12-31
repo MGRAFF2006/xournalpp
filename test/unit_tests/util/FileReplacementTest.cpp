@@ -139,6 +139,20 @@ TEST_F(FileReplacementTest, KeepsWhatIsSetAside) {
 }
 
 #ifndef _WIN32
+TEST_F(FileReplacementTest, LinksToAFileGetTheirOwnContent) {
+    const auto file = folder / "file", link = folder / "link", other = folder / "other";
+    put(file, "same");
+    put(other, "other");
+    fs::create_symlink("file", link);
+    FileReplacement::releaseLinks(link);
+    EXPECT_TRUE(fs::is_symlink(link)) << "nothing leads to this one";
+    FileReplacement::releaseLinks(file);
+    EXPECT_FALSE(fs::is_symlink(link));
+    fs::remove(file);
+    EXPECT_EQ(get(link), "same");
+    EXPECT_EQ(get(other), "other");
+}
+
 TEST_F(FileReplacementTest, ReplacesLinksAndRespectsProtection) {
     const auto real = folder / "real", link = folder / "link";
     put(real, "old");

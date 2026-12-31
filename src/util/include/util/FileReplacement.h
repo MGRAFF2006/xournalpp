@@ -38,6 +38,9 @@ public:
     void commit();
     /// Old files that commit() kept, under their new names
     const std::vector<fs::path>& getKept() const { return kept; }
+    /// Other programs that save space may have replaced equal files beside this one with links to it. They get their
+    /// own content again, so that this file can be changed or removed.
+    static void releaseLinks(const fs::path& file);
     /// Removes what was written so far
     void discard() noexcept;
 

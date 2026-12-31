@@ -94,6 +94,7 @@ void Document::clearDocument(bool destroy) {
 
     this->filepath = fs::path{};
     this->known.clear();
+    this->files.clear();
     this->pdfFilepath = fs::path{};
 }
 
@@ -125,6 +126,36 @@ auto Document::isInUse(const fs::path& file) const -> bool {
     const auto isKnown = [&](const auto& entry) { return same(entry.first); };
     return same(filepath) || std::any_of(known.begin(), known.end(), isKnown) || same(pdfFilepath) ||
            (attachPdf && same(fs::path(note) += ".bg.pdf")) || std::any_of(pages.begin(), pages.end(), isPicture);
+}
+
+void Document::rememberFiles() {
+    files.clear();
+    if (filepath.empty()) {
+        return;
+    }
+    const auto note = Util::resolveLinks(filepath);
+    const auto add = [&](const fs::path& file) {
+        std::error_code ignored;
+        if (fs::exists(file, ignored)) {  // In a package, they are not on their own
+            files.push_back(file);
+        }
+    };
+    add(filepath);
+    if (attachPdf) {
+        add(fs::path(note) += ".bg.pdf");
+    }
+    for (const auto& page: pages) {
+        if (const auto& image = page->getBackgroundImage(); image.isAttached()) {
+            const auto name = image.getFilepath();
+            add(name.is_absolute() ? name : (fs::path(note) += ".") += name);
+        }
+    }
+}
+
+auto Document::getMissingFile() const -> fs::path {
+    std::error_code ignored;
+    const auto it = std::find_if(files.begin(), files.end(), [&](const auto& file) { return !fs::exists(file, ignored); });
+    return it != files.end() ? *it : fs::path();
 }
 
 auto Document::createSaveFoldername(const fs::path& lastSavePath) const -> fs::path {
@@ -503,6 +534,7 @@ auto Document::operator=(const Document& doc) -> Document& {
     this->pages = doc.pages;
     this->attachPdf = doc.attachPdf;
     this->known = doc.known;
+    this->files = doc.files;
     this->pathStorageMode = doc.pathStorageMode;
 
     indexPdfPages();

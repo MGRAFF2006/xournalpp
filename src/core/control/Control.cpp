@@ -99,6 +99,7 @@
 #include "undo/UndoAction.h"                                     // for Undo...
 #include "util/Assert.h"                                         // for xoj_assert
 #include "util/Color.h"                                          // for oper...
+#include "util/FileReplacement.h"                                 // for FileReplacement
 #include "util/PathUtil.h"                                       // for clea...
 #include "util/PlaceholderString.h"                              // for Plac...
 #include "util/PopupWindowWrapper.h"                             // for PopupWindowWrapper
@@ -230,6 +231,11 @@ struct Control::MissingPdfData {
     fs::path missingFileName;
 };
 
+static void removeAutosavedFile(const fs::path& file) {
+    FileReplacement::releaseLinks(file);
+    fs::remove(file);
+}
+
 void Control::setLastAutosaveFile(fs::path newAutosaveFile, std::vector<fs::path> attachments) {
     try {
         if (!this->lastAutosaveFilename.empty() && !fs::equivalent(newAutosaveFile, this->lastAutosaveFilename) &&
@@ -241,9 +247,17 @@ void Control::setLastAutosaveFile(fs::path newAutosaveFile, std::vector<fs::path
         Util::execInUiThread([fmtstr, win = getGtkWindow()]() { XojMsgBox::showErrorToUser(win, fmtstr); });
     }
     for (const auto& file: this->lastAutosaveAttachments) {
-        if (std::find(attachments.begin(), attachments.end(), file) == attachments.end()) {
+        // The same file can have another name now, where case does not matter
+        const bool isStillUsed = std::any_of(attachments.begin(), attachments.end(), [&](const auto& used) {
             std::error_code ignored;
-            fs::remove(file, ignored);
+            return used == file || fs::equivalent(used, file, ignored);
+        });
+        if (!isStillUsed) {
+            try {
+                removeAutosavedFile(file);
+            } catch (const fs::filesystem_error& e) {
+                g_warning("Could not remove old autosave file: %s", e.what());
+            }
         }
     }
     this->lastAutosaveAttachments = std::move(attachments);
@@ -264,9 +278,9 @@ void Control::keepLastAutosaveFile() {
 void Control::deleteLastAutosaveFile() {
     try {
         if (fs::exists(this->lastAutosaveFilename)) {
-            fs::remove(this->lastAutosaveFilename);
+            removeAutosavedFile(this->lastAutosaveFilename);
             for (const auto& file: this->lastAutosaveAttachments) {
-                fs::remove(file);
+                removeAutosavedFile(file);
             }
         }
     } catch (const fs::filesystem_error& e) {
@@ -2322,12 +2336,20 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
 
     resetGeometryTool();
 
-    bool safeToClose = forceClose || !undoRedo->isChanged();
+    // What is open can be all that is left, and the last autosave goes away as well
+    doc->lock_shared();
+    const auto missingFile = doc->getMissingFile();
+    doc->unlock_shared();
+    const bool safeToClose = forceClose || (!undoRedo->isChanged() && missingFile.empty());
     if (!safeToClose) {
         fs::path path = doc->getFilepath();
         std::error_code unknown;
         const bool fileRemoved = !path.empty() && !fs::exists(path, unknown);
-        const auto message = fileRemoved ? _("Document file was removed.") : _("This document is not saved yet.");
+        const auto message = fileRemoved          ? std::string(_("Document file was removed.")) :
+                             missingFile.empty() ? std::string(_("This document is not saved yet.")) :
+                                                   FS(_F("A file of this document was removed: \"{1}\". Save the document "
+                                                         "to write it again.") %
+                                                      missingFile.filename().u8string());
         const bool saveAs = fileRemoved || path.empty();
         const auto saveLabel = saveAs ? _("Save As...") : _("Save");
 

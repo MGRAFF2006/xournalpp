@@ -54,6 +54,10 @@ public:
         const auto it = known.find(file);
         return it != known.end() ? it->second : std::string();
     }
+    /// Remembers which files the note consists of. To call when it was opened or saved
+    void rememberFiles();
+    /// One of these files that is not there any more, or nothing
+    fs::path getMissingFile() const;
     bool readPdf(const fs::path& filename, bool initPages, bool attachToDocument,
                  std::unique_ptr<std::string> data = {});
     void resetPdf();
@@ -138,6 +142,7 @@ private:
     fs::path pdfFilepath;
     bool attachPdf = false;
     std::map<fs::path, std::string> known;  ///< Also of files it was saved to before
+    std::vector<fs::path> files;            ///< See rememberFiles()
 
     Util::PathStorageMode pathStorageMode = Util::PathStorageMode::AS_RELATIVE_PATH;
 

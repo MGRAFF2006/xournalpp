@@ -679,6 +679,7 @@ auto LoadHandler::loadDocument(fs::path const& filepath) -> std::unique_ptr<Docu
         this->doc->setFilepath(filepath);
         this->doc->setKnownContent(Util::resolveLinks(filepath), std::move(hash));
     }
+    this->doc->rememberFiles();
 
     return std::move(this->doc);
 }

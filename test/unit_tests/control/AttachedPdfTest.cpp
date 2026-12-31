@@ -237,6 +237,56 @@ TEST_F(AttachedPdfTest, KeptVersionsAreSafeWhereCaseDoesNotMatter) {
     EXPECT_EQ(load(folder / "note (other version 2).xopp"), Pages(3, 2));
 }
 
+TEST_F(AttachedPdfTest, KnowsWhenAFileOfTheNoteIsGone) {
+    const auto note = folder / "note.xopp", pdf = folder / "note.xopp.bg.pdf";
+    auto doc = annotate(makePdf("two.pdf", 2));
+    EXPECT_EQ(doc->getMissingFile(), fs::path()) << "it was never saved";
+    ASSERT_EQ(save(*doc, note), "");
+    doc->setFilepath(note);
+    doc->rememberFiles();
+    EXPECT_EQ(doc->getMissingFile(), fs::path());
+    LoadHandler loader, package;
+    const auto opened = loader.loadDocument(note);
+    fs::remove(pdf);
+    EXPECT_EQ(doc->getMissingFile(), pdf);
+    EXPECT_EQ(opened->getMissingFile(), pdf);
+    EXPECT_EQ(save(*opened, note), "");
+    EXPECT_EQ(opened->getMissingFile(), fs::path());
+    EXPECT_EQ(load(note), Pages(2, 2));
+    fs::remove(note);
+    EXPECT_EQ(opened->getMissingFile(), note);
+    EXPECT_EQ(package.loadDocument(GET_TESTFILE(u8"packaged_xopp/pdfBackground/new.xopp"))->getMissingFile(), fs::path());
+}
+
+TEST_F(AttachedPdfTest, NotesThatBecameLinksToARecoveryStayWhole) {
+    const auto note = folder / "note.xopp", recovery = folder / ".note.1.autosave.xopp";
+    auto doc = annotate(makePdf("two.pdf", 2));
+    ASSERT_EQ(save(*doc, note), "");
+    ASSERT_EQ(save(*doc, recovery, /*forRecovery=*/true), "");
+    std::error_code failed;
+    for (const char* end: {"", ".bg.pdf"}) {
+        fs::remove(note.string() + end);
+        fs::create_symlink(recovery.string() + end, note.string() + end, failed);
+    }
+    if (failed) {
+        GTEST_SKIP() << "no links in " << folder;
+    }
+    // The next recovery file is not for the note
+    doc->addPage(std::make_shared<XojPage>(100, 100));
+    ASSERT_EQ(save(*doc, recovery, /*forRecovery=*/true), "");
+    EXPECT_EQ(load(note), Pages(2, 2));
+    EXPECT_EQ(load(recovery), Pages(3, 2));
+    // And saving the note does not go there
+    fs::remove(note);
+    fs::create_symlink(recovery, note);
+    doc->addPage(std::make_shared<XojPage>(100, 100));
+    ASSERT_EQ(save(*doc, note), "");
+    EXPECT_FALSE(fs::is_symlink(note));
+    fs::remove(recovery);
+    fs::remove(recovery.string() + ".bg.pdf");
+    EXPECT_EQ(load(note), Pages(4, 2));
+}
+
 TEST_F(AttachedPdfTest, RecoveryReplacesALinkAndNotTheNote) {
     const auto note = folder / "note.xopp", recovery = folder / ".note.autosave.xopp";
     auto doc = annotate(makePdf("two.pdf", 2));

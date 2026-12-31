@@ -60,7 +60,9 @@ SaveHandler::SaveHandler(Purpose purpose): purpose(purpose) {
 SaveHandler::~SaveHandler() = default;
 
 fs::path SaveHandler::realFile(const fs::path& path) const {
-    return purpose == NOTE ? Util::resolveLinks(path) : path;
+    const auto real = purpose == NOTE ? Util::resolveLinks(path) : path;
+    // A link to a recovery file was made by another program. The note must not move there
+    return real.filename().string().ends_with(".autosave.xopp") ? path : real;
 }
 
 void SaveHandler::prepareSave(const Document* doc, const fs::path& path) {
@@ -587,14 +589,14 @@ static fs::path keepVersion(const fs::path& note) {
             return restOfName(file.path(), name).has_value();
         });
     };
-    for (int i = 1; kept.empty() || isTaken(kept); ++i) {
+    for (int i = 1; kept.empty() || fs::exists(fs::symlink_status(kept)) || isTaken(kept); ++i) {
         kept = folder / (stem + " (other version" + (i > 1 ? " " + std::to_string(i) : "") + ")" + note.extension().string());
     }
     FileReplacement files;
     for (const auto& file: fs::directory_iterator(folder)) {
         const auto rest = restOfName(file.path(), note);
         if (rest && rest->starts_with(".bg") && !rest->ends_with("~") && file.is_regular_file()) {
-            fs::copy_file(file.path(), files.add(fs::path(kept) += *rest));
+            fs::copy_file(file.path(), files.add(fs::path(kept) += *rest, /*keepOld=*/true));
         }
     }
     fs::copy_file(note, files.add(kept));
@@ -618,6 +620,12 @@ void SaveHandler::commit() {
             std::error_code failed;
             if (!expected.empty() && fs::exists(target, failed) && Util::contentHash(target) != expected) {
                 keptFiles.push_back(keepVersion(target));
+            }
+            if (purpose != NOTE) {
+                for (const auto& file: attachments) {
+                    FileReplacement::releaseLinks(file);
+                }
+                FileReplacement::releaseLinks(target);
             }
             files.commit();
         }
@@ -683,6 +691,9 @@ void SaveHandler::updateDocumentInfo(Document* doc) {
         info.image.setCloneId(info.newId);
     }
     backgroundImages.clear();
+    if (purpose == NOTE && errorMessage.empty()) {
+        doc->rememberFiles();
+    }
 }
 
 
