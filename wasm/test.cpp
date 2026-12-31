@@ -135,6 +135,22 @@ static void expectShapes() {
     CHECK(tools_line_count() == 5 && place(2) == std::pair(60., 60.) && last() == place(0));
     tools_shape(TOOLS_ELLIPSE, 50, 50, 70, 60, 2, 0, 1);
     CHECK(tools_line_count() > 40 && place(0) == std::pair(70., 50.) && last() == place(0));
+    // A curve from one place up and down to another, and a corner between straight lines
+    tools_curve_begin();
+    tools_curve_knot(0, 0, 0, -40);
+    tools_curve_knot(100, 0, 0, 40);
+    tools_curve_end();
+    double top = 0;
+    for (int i = 0; i < tools_line_count(); ++i) {
+        top = std::min(top, place(i).second);
+    }
+    CHECK(tools_line_count() > 8 && std::abs(top + 30) < 1 && last() == std::pair(100., 0.));
+    tools_curve_begin();
+    for (const auto& [x, y]: {std::pair(0., 0.), {50., 0.}, {50., 50.}}) {
+        tools_curve_knot(x, y, 0, 0);
+    }
+    tools_curve_end();
+    CHECK(place(0) == std::pair(0., 0.) && last() == std::pair(50., 50.));
     tools_shape(TOOLS_AXES, 50, 50, 90, 10, 2, 0, 1);
     CHECK(tools_line_count() == 3 && place(1) == std::pair(50., 50.) && tools_line_points()[2] < 0);
 }

@@ -27,4 +27,6 @@ Shape ellipse(const Point& start, double width, double height, bool equal, bool 
 /// Two lines with a right angle, at the start or below it
 Shape axes(const Point& start, double width, double height, bool equal, bool crossAtStart);
 Shape arrow(const Point& start, const Point& end, double thickness, bool doubleEnded);
+/// A smooth curve through the knots. It leaves each one along its tangent, and arrives against it. A corner has none.
+std::vector<Point> curve(const std::vector<Point>& knots, const std::vector<Point>& tangents);
 }  // namespace ShapePoints

@@ -15,12 +15,12 @@
 #include "control/tools/InputHandler.h"            // for InputHandler
 #include "control/tools/SnapToGridInputHandler.h"  // for SnapToGridInputHan...
 #include "control/zoom/ZoomControl.h"
+#include "control/tools/ShapePoints.h"           // for ShapePoints
 #include "gui/XournalppCursor.h"                 // for XournalppCursor
 #include "gui/inputdevices/InputEvents.h"        // for KeyEvent
 #include "gui/inputdevices/PositionInputData.h"  // for PositionInputData
 #include "model/Document.h"                      // for Document
 #include "model/Layer.h"                         // for Layer
-#include "model/SplineSegment.h"                 // for SplineSegment
 #include "model/Stroke.h"                        // for Stroke
 #include "model/XojPage.h"                       // for XojPage
 #include "undo/InsertUndoAction.h"               // for InsertUndoAction
@@ -385,22 +385,5 @@ auto SplineHandler::getData() const -> std::optional<Data> {
 }
 
 auto SplineHandler::linearizeSpline(const SplineHandler::Data& data) -> std::vector<Point> {
-    xoj_assert(!data.knots.empty() && data.knots.size() == data.tangents.size());
-
-    std::vector<Point> result;
-
-    auto itKnot1 = data.knots.begin();
-    auto itKnot2 = std::next(itKnot1);
-    auto itTgt1 = data.tangents.begin();
-    auto itTgt2 = std::next(itTgt1);
-    auto end = data.knots.end();
-    for (; itKnot2 != end; ++itKnot1, ++itKnot2, ++itTgt1, ++itTgt2) {
-        SplineSegment seg(*itKnot1, Point(itKnot1->x + itTgt1->x, itKnot1->y + itTgt1->y),
-                          Point(itKnot2->x - itTgt2->x, itKnot2->y - itTgt2->y), *itKnot2);
-        auto pts = seg.toPointSequence();
-        std::move(pts.begin(), pts.end(), std::back_inserter(result));
-    }
-    result.emplace_back(data.knots.back());
-
-    return result;
+    return ShapePoints::curve(data.knots, data.tangents);
 }

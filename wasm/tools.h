@@ -26,6 +26,11 @@ enum { TOOLS_LINE, TOOLS_ARROW, TOOLS_DOUBLE_ARROW, TOOLS_RECTANGLE, TOOLS_ELLIP
 /// rectangle is a square and so on. With centered, the first place is its middle, or where the axes cross.
 void tools_shape(int kind, double x1, double y1, double x2, double y2, double width, int equal, int centered);
 
+/// A curve through places, each with the direction in which it goes on. begin forgets the one before.
+void tools_curve_begin(void);
+void tools_curve_knot(double x, double y, double tangentX, double tangentY);
+void tools_curve_end(void);
+
 #ifdef __cplusplus
 }
 #endif

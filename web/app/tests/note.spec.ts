@@ -56,6 +56,19 @@ test('draws shapes and axes from one place to another', async ({ page }) => {
   await expect.poll(() => ink(page, 248, 580, 5, 60)).toBeGreaterThan(20); expect(await ink(page, 270, 658, 60, 5)).toBeGreaterThan(20); expect(await ink(page, 260, 580, 70, 70)).toBe(0);
   await kept(page); await page.reload(); await whole(page); await tool(page, 'Shape'); await expect(page.locator('[data-part=form]')).toHaveValue('axes'); expect(await ink(page, 248, 580, 5, 60)).toBeGreaterThan(20);
 });
+test('draws a curve through places and takes the last one back', async ({ page }) => {
+  await open(page); await tool(page, 'Shape'); await page.locator('[data-part=form]').selectOption('Curve'); await page.waitForTimeout(500); const done = page.getByRole('button', { name: 'Finish curve' });
+  await drag(page, [[120, 650], [120, 590]]); await expect(done).toBeVisible(); await drag(page, [[260, 650], [260, 710]]); await drag(page, [[380, 600], [380, 600]]);
+  await page.getByRole('button', { name: 'Undo' }).click(); await done.click(); await expect(done).toBeHidden();
+  // Bent upwards between the first two, nothing at the third
+  await expect.poll(() => ink(page, 170, 595, 40, 20)).toBeGreaterThan(10); expect(await ink(page, 150, 640, 80, 20)).toBe(0); expect(await ink(page, 300, 590, 90, 60)).toBe(0);
+  await page.getByRole('button', { name: 'Undo' }).click(); await expect.poll(() => ink(page, 170, 595, 40, 20)).toBe(0);
+  // Closed at the first place, and kept
+  for (const spot of [[120, 580], [200, 580], [200, 650], [120, 580]] as [number, number][]) await drag(page, [spot, spot]);
+  await expect(done).toBeHidden(); await expect.poll(() => ink(page, 140, 577, 40, 6)).toBeGreaterThan(20); expect(await ink(page, 197, 600, 6, 30)).toBeGreaterThan(20); await kept(page);
+  // Another tool finishes an open one
+  await drag(page, [[260, 580], [260, 580]]); await drag(page, [[340, 580], [340, 580]]); await tool(page, 'Pen'); await expect.poll(() => ink(page, 280, 577, 40, 6)).toBeGreaterThan(20);
+});
 test('erases a part and whole strokes', async ({ page }) => {
   await open(page); await drag(page, [[110, 590], [390, 590]]); await expect.poll(() => ink(page, 230, 570, 40, 40)).toBeGreaterThan(20);
   await tool(page, 'Eraser'); await drag(page, [[250, 575], [250, 605]]);

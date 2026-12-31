@@ -1,5 +1,6 @@
 import './style.css';
 import { CoreClient, obstacle } from './core.ts';
+import { Curve } from './curve.ts';
 import { listDrafts, loadDraft, removeDraft, storeDraft } from './drafts.ts';
 import { drawStroke, InkSurface } from './ink.ts';
 import type { ContactHandler } from './ink.ts';
@@ -70,7 +71,10 @@ function wrote(stroke: Stroke) {
   const even = tool === 'shape' && choices.form.kind === 'free';
   // Just a touch is no shape
   if (tool === 'shape' && !even && stroke.points.length === 1) return;
-  const { page } = open, points = new Float64Array(Math.max(2, stroke.points.length) * 3);
+  put(open.page, stroke, even);
+}
+function put(page: number, stroke: Stroke, even = false) {
+  const points = new Float64Array(Math.max(2, stroke.points.length) * 3);
   stroke.points.forEach((point, i) => { points[3 * i] = point.x; points[3 * i + 1] = point.y; points[3 * i + 2] = stroke.pressure && !even ? pointWidth(stroke, point) : 0; });
   // A dot is a line without length
   if (stroke.points.length === 1) points.copyWithin(3, 0, 3);
@@ -79,7 +83,8 @@ function wrote(stroke: Stroke) {
 }
 function contact(kind: Tool, spot: Spot, event: PointerEvent): ContactHandler | undefined {
   if (!open) return undefined;
-  return kind === 'eraser' ? rub(spot) : tool === 'text' ? write(spot) : lasso(spot, event);
+  if (kind === 'eraser') { curve.end(); return rub(spot); }
+  return tool === 'shape' ? curve.contact(open.page, spot) : tool === 'text' ? write(spot) : lasso(spot, event);
 }
 /** The eraser. Movements that arrive while the core still works on earlier ones are sent together. */
 function rub(from: Spot): ContactHandler {
@@ -111,8 +116,14 @@ function write(from: Spot): ContactHandler {
   return { move: spot => { if (inside) void typing.point(spot, true); }, end: spot => { if (inside) typing.focus(); else startText(page, spot); }, cancel: () => {} };
 }
 const startText = (page: number, spot: Spot) => { const { color, size, follow, around } = choices.text; typing.begin(page, spot, { color: number(color), size, follow, around }); };
+const curve = new Curve({
+  overlay: draw => ink.overlay(draw), zoom: () => zoom(), looks: () => choices.shape, changed: () => controls(),
+  finish: (page, spots) => put(page, { id: crypto.randomUUID(), tool: 'pen', ...choices.shape, pressure: false, points: spots.map(spot => ({ ...spot, pressure: 1, time: 0 })) }),
+});
+/** Ends what is still being made: a curve or a text. */
+const settle = () => { curve.end(); return typing.end(); };
 const typing: Typing = new Typing(stage, { run: (op, ...args) => ask(core => core.run(op, ...args)) as never, changed: () => controls() });
-async function tap({ x, y }: Spot) { if (open && tool === 'text') { if (typing.has({ x, y })) { typing.focus(); await typing.point({ x, y }, false); } else startText(open.page, { x, y }); } else if (open && tool === 'select') choose(await ask(core => core.run('selectAt', open!.page, x, y, 8 / zoom()))); }
+async function tap({ x, y }: Spot) { if (open && tool === 'shape' && choices.form.kind === 'curve') curve.contact(open.page, { x, y }).end({ x, y, pressure: 1, time: 0 }, new PointerEvent('pointerup')); else if (open && tool === 'text') { if (typing.has({ x, y })) { typing.focus(); await typing.point({ x, y }, false); } else startText(open.page, { x, y }); } else if (open && tool === 'select') choose(await ask(core => core.run('selectAt', open!.page, x, y, 8 / zoom()))); }
 
 // Selection
 
@@ -122,12 +133,12 @@ const frame = new SelectionBox(stage, {
     const from = chosen?.area;
     if (!from) return;
     const to = rect ? keepNear(rect) : from, fx = from.width > .001 ? to.width / from.width : 1, fy = from.height > .001 ? to.height / from.height : 1;
-    await put(fx, fy, to.x - fx * from.x, to.y - fy * from.y, angle);
+    await transform(fx, fy, to.x - fx * from.x, to.y - fy * from.y, angle);
   },
   beneath: event => { const { pointerId, pointerType, isPrimary, buttons, pressure, clientX, clientY, tiltX, tiltY } = event; live.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId, pointerType, isPrimary, buttons, pressure, clientX, clientY, tiltX, tiltY, button: buttons & 32 ? 5 : 2 })); },
   tap: spot => void tap(spot),
 });
-async function put(fx: number, fy: number, dx: number, dy: number, angle: number) { const now = await ask(core => core.run('drop', fx, fy, dx, dy, angle)); await choose(now); }
+async function transform(fx: number, fy: number, dx: number, dy: number, angle: number) { const now = await ask(core => core.run('drop', fx, fy, dx, dy, angle)); await choose(now); }
 /** Something always stays on the page, so that nothing is lost beside it. */
 function keepNear(rect: Rect): Rect {
   const { width, height } = strip.size(open!.page)!, across = Math.min(12, rect.width), down = Math.min(12, rect.height);
@@ -153,7 +164,7 @@ const pages = new PageList(part('pages'), {
 let lookAt: number | undefined;
 async function changePages(op: 'pageMove' | 'pageAdd' | 'pageDuplicate' | 'pageDelete', page: number, to = 0) {
   if (!open || gesture) return;
-  await typing.end(); void choose(undefined); lookAt = op === 'pageMove' ? to : op === 'pageDuplicate' ? page + 1 : page;
+  await settle(); void choose(undefined); lookAt = op === 'pageMove' ? to : op === 'pageDuplicate' ? page + 1 : page;
   await ask(core => op === 'pageMove' ? core.run(op, page, to) : core.run(op, page)); lookAt = undefined;
 }
 function rearranged(now: Page[]) {
@@ -170,7 +181,7 @@ const placeAt = (x: number, y: number): Spot => { const box = stage.getBoundingC
 /** Makes a page the one that tools work on, without moving anything. */
 function activate(page: number) {
   if (!open || (page === open.page && stage.parentElement === strip.element(page))) return;
-  if (page !== open.page) { void typing.end(); void choose(undefined); open.page = page; }
+  if (page !== open.page) { void settle(); void choose(undefined); open.page = page; }
   mount(); controls();
 }
 function mount() { const leaf = strip.element(open!.page); if (leaf && stage.parentElement !== leaf) leaf.append(stage); fitAbove(); }
@@ -180,7 +191,7 @@ function fitAbove() {
   if (!size) return;
   if (gesture) { afterGesture ??= () => fitAbove(); return; }
   const now = zoom(); ink.setPage({ index: open!.page, ...size, userUnit: 1, strokes: [] }, [now, 0, 0, now, 0, 0], size.width * now, size.height * now, devicePixelRatio || 1);
-  typing.setZoom(now); if (chosen) frame.show(chosen.area, now, chosen.onlyInk, chosen.onlyInk);
+  typing.setZoom(now); if (curve.active) curve.draw(); if (chosen) frame.show(chosen.area, now, chosen.onlyInk, chosen.onlyInk);
 }
 /** Remembers what is at a place of the window. The function it returns scrolls that to another place. */
 function hold(x: number, y: number): ((x: number, y: number) => void) | undefined {
@@ -209,7 +220,7 @@ function go(page: number) {
 function follow() {
   if (!open || gesture || pinching || frame.dragging || (jumped !== undefined && Math.abs(scroll.scrollTop - jumped) < 2)) return;
   jumped = undefined; const view = scroll.getBoundingClientRect(), page = strip.nearest(view.y + view.height / 2);
-  if (page === undefined || page === open.page || typing.active) return;
+  if (page === undefined || page === open.page || typing.active || curve.active) return;
   // A selection stays while some of its page can be seen.
   if (chosen) { const { top, bottom } = stage.getBoundingClientRect(); if (bottom > view.top && top < view.bottom) return; }
   activate(page);
@@ -296,7 +307,7 @@ function history(id: string | undefined) { try { if (id) sessionStorage.setItem(
 /** Stores changes and closes. Asks if they would be lost. */
 async function leave(): Promise<boolean> {
   if (!open) return true;
-  ink.cancel(); frame.cancel(); await typing.end(); await store();
+  ink.cancel(); frame.cancel(); await settle(); await store();
   if (status.changed && !window.confirm(`Your latest changes could not be kept on this device. ${storeProblem} Close and lose them?`)) return false;
   history(undefined); document.body.append(stage); strip.clear(); pages.set([]); open = undefined; chosen = undefined; status = { undo: false, redo: false, changed: false }; document.title = 'Xournal++'; document.body.dataset.view = 'start'; say(); await refreshDrafts(); return true;
 }
@@ -320,14 +331,14 @@ function download(bytes: ArrayBuffer, name: string, type: string) {
 }
 async function saveCopy() {
   if (!open || busy > 3) return;
-  await typing.end(); const target = open, bytes = await ask(core => core.run('copy'));
+  await settle(); const target = open, bytes = await ask(core => core.run('copy'));
   if (!bytes || open !== target) return;
   const name = copyName(target.name); download(bytes, name, 'application/x-xopp'); target.name = name; target.uncopied = false; part('name').textContent = name; controls();
 }
 /** For others. The note itself stays as it is. */
 async function savePdf() {
   if (!open || busy > 3) return;
-  const button = part<HTMLButtonElement>('pdf-copy'), target = open; await typing.end(); button.disabled = true; button.textContent = 'Making…';
+  const button = part<HTMLButtonElement>('pdf-copy'), target = open; await settle(); button.disabled = true; button.textContent = 'Making…';
   const bytes = await ask(core => core.run('exportPdf')); button.disabled = false; button.textContent = 'PDF';
   if (bytes && open === target) download(bytes, `${target.name.replace(/\.(xopp|xoj|pdf)$/i, '')}-notes.pdf`, 'application/pdf');
 }
@@ -344,9 +355,9 @@ async function refreshDrafts() {
 // Buttons
 
 function setTool(next: ToolName) {
-  if (next !== tool) { void typing.end(); void choose(undefined); }
+  if (next !== tool) { void settle(); void choose(undefined); }
   tool = next; const drawing = next === 'pen' || next === 'shape' ? choices[next] : choices.highlighter;
-  ink.setSettings({ tool: next === 'select' || next === 'text' ? 'other' : next === 'shape' ? 'pen' : next, color: drawing.color, width: drawing.width, pressure: next === 'pen' }); ink.setFingerDraws(choices.finger); live.dataset.tool = next; controls();
+  ink.setSettings({ tool: next === 'select' || next === 'text' || (next === 'shape' && choices.form.kind === 'curve') ? 'other' : next === 'shape' ? 'pen' : next, color: drawing.color, width: drawing.width, pressure: next === 'pen' }); ink.setFingerDraws(choices.finger); live.dataset.tool = next; controls();
 }
 let shownColours = '';
 function controls() {
@@ -358,12 +369,12 @@ function controls() {
   if (style) { for (const button of part('colours').children) button.setAttribute('aria-pressed', String((button as HTMLElement).dataset.colour === style.color)); if (style.width) part<HTMLSelectElement>('width').value = String(style.width); part<HTMLInputElement>('colour').value = style.color; }
   else for (const button of part('colours').children) button.setAttribute('aria-pressed', 'false');
   part('width').parentElement!.hidden = !style?.width; part('lines').parentElement!.hidden = tool !== 'pen' && tool !== 'highlighter'; part<HTMLSelectElement>('lines').value = choices.lines;
-  const { kind, equal, centered } = choices.form, wide = !['free', 'line', 'arrow', 'arrows'].includes(kind); part<HTMLSelectElement>('form').value = kind; part<HTMLInputElement>('equal').checked = equal; part<HTMLInputElement>('centered').checked = centered; part('equal').parentElement!.hidden = part('centered').parentElement!.hidden = !wide;
-  if (tool === 'shape' && kind !== 'free') part('hint').textContent = wide && centered ? 'Drag outwards from the middle.' : 'Drag from one end to the other.';
+  const { kind, equal, centered } = choices.form, wide = !['free', 'line', 'arrow', 'arrows', 'curve'].includes(kind); part<HTMLSelectElement>('form').value = kind; part<HTMLInputElement>('equal').checked = equal; part<HTMLInputElement>('centered').checked = centered; part('equal').parentElement!.hidden = part('centered').parentElement!.hidden = !wide;
+  if (tool === 'shape' && kind !== 'free') part('hint').textContent = kind === 'curve' ? 'Tap places. Drag to bend. Tap the last one to finish.' : wide && centered ? 'Drag outwards from the middle.' : 'Drag from one end to the other.';
   const sizes = part<HTMLSelectElement>('size'), size = String(Math.round(looks.size * 10) / 10); if (![...sizes.options].some(({ value }) => value === size)) sizes.add(new Option(size)); sizes.value = size; part<HTMLInputElement>('follow').checked = looks.follow; part<HTMLInputElement>('around').checked = looks.around;
   part<HTMLSelectElement>('rubber').value = String(choices.eraser.size); part<HTMLSelectElement>('erasing').value = choices.eraser.whole ? 'whole' : 'part'; part<HTMLSelectElement>('way').value = choices.select.box ? 'box' : 'lasso'; part<HTMLInputElement>('finger').checked = choices.finger;
   part('chosen').textContent = chosen ? `${chosen.count} ${chosen.count === 1 ? 'thing' : 'things'}` : '';
-  part<HTMLButtonElement>('undo').disabled = !status.undo && !text; part<HTMLButtonElement>('redo').disabled = !status.redo;
+  part<HTMLButtonElement>('undo').disabled = !status.undo && !text && !curve.active; part('curve-end').hidden = !curve.active; part<HTMLButtonElement>('redo').disabled = !status.redo || curve.active;
   if (!open) return;
   pages.show(open.page); part<HTMLButtonElement>('page-delete').disabled = strip.count < 2;
   part<HTMLInputElement>('page').value = String(open.page + 1); part('count').textContent = `of ${strip.count}`; part('zoom').textContent = `${Math.round(zoom() * 100)}%`;
@@ -377,7 +388,7 @@ function restyle(color: string) {
   if (chosen) { void ask(core => core.run('recolor', number(color))).then(now => choose(now)); return; }
   if (tool === 'pen' || tool === 'shape' || tool === 'highlighter') { choices[tool].color = color; remember(); setTool(tool); }
 }
-async function step(op: 'undo' | 'redo') { if (gesture) return; await typing.end(); if (!status[op]) return; frame.cancel(); chosen = undefined; frame.hide(); await ask(core => core.run(op)); }
+async function step(op: 'undo' | 'redo') { if (gesture) return; if (curve.active) { if (op === 'undo') curve.back(); return; } await settle(); if (!status[op]) return; frame.cancel(); chosen = undefined; frame.hide(); await ask(core => core.run(op)); }
 const removeChosen = () => { if (!chosen) return; chosen = undefined; frame.hide(); void ask(core => core.run('remove')); };
 const on = (name: string, action: () => void) => part(name).addEventListener('click', action);
 for (const button of document.querySelectorAll<HTMLElement>('[data-tool-button]')) button.addEventListener('click', () => setTool(button.dataset.toolButton as ToolName));
@@ -401,7 +412,7 @@ function lines(kind: Lines) {
   if (kind !== 'drawn') loadTools().catch(error => say(`Lines cannot be smoothed now: ${text(error)}`));
 }
 function form(looks: Partial<Shape>) {
-  Object.assign(choices.form, looks); remember();
+  curve.end(); Object.assign(choices.form, looks); remember(); if (tool === 'shape') setTool('shape');
   if (choices.form.kind !== 'free') loadTools().catch(error => say(`Shapes cannot be drawn now: ${text(error)}`));
 }
 part('form').append(...Object.entries(SHAPES).map(([value, name]) => new Option(name, value)));
@@ -411,6 +422,7 @@ part('form').addEventListener('change', event => form({ kind: (event.currentTarg
 part('equal').addEventListener('change', event => form({ equal: (event.currentTarget as HTMLInputElement).checked }));
 part('centered').addEventListener('change', event => form({ centered: (event.currentTarget as HTMLInputElement).checked }));
 part('lines').addEventListener('change', event => lines((event.currentTarget as HTMLSelectElement).value as Lines));
+part('curve-end').addEventListener('click', () => curve.end());
 part('rubber').addEventListener('change', event => { choices.eraser.size = Number((event.currentTarget as HTMLSelectElement).value); remember(); });
 part('erasing').addEventListener('change', event => { choices.eraser.whole = (event.currentTarget as HTMLSelectElement).value === 'whole'; remember(); });
 part('way').addEventListener('change', event => { choices.select.box = (event.currentTarget as HTMLSelectElement).value === 'box'; remember(); });
@@ -421,16 +433,17 @@ on('choose-pdf', () => part<HTMLInputElement>('pdf').click());
 part('pdf').addEventListener('change', async event => { const input = event.currentTarget as HTMLInputElement, file = input.files?.[0]; input.value = ''; if (!file) return; const { name, bytes } = await bytesOf(file); if (await ask(async core => { await core.run('pdf', name, bytes); return true; })) part('missing').hidden = true; });
 document.addEventListener('dragover', event => event.preventDefault()); document.addEventListener('drop', event => { event.preventDefault(); void openFiles([...event.dataTransfer?.files ?? []]); });
 window.addEventListener('blur', () => { ink.cancel(); frame.cancel(); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') void store(); });
-window.addEventListener('beforeunload', event => { if (open && (status.changed || storing)) { void store(); event.preventDefault(); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { curve.end(); void store(); } });
+window.addEventListener('beforeunload', event => { if (open && (status.changed || storing || curve.active)) { void store(); event.preventDefault(); } });
 window.addEventListener('keydown', event => {
   if (!open || event.isComposing || event.target instanceof HTMLSelectElement || (event.target instanceof HTMLTextAreaElement && !((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's')) || (event.target instanceof HTMLInputElement && event.target.type !== 'checkbox')) return;
   const key = event.key.toLowerCase(), handle = (action: () => void) => { event.preventDefault(); action(); };
-  if (key === 'escape') handle(() => { if (gesture || frame.dragging) { ink.cancel(); frame.cancel(); } else void choose(undefined); });
+  if ((key === 'escape' || key === 'enter') && curve.active && !gesture) handle(() => curve.end());
+  else if (key === 'escape') handle(() => { if (gesture || frame.dragging) { ink.cancel(); frame.cancel(); } else void choose(undefined); });
   else if (gesture) event.preventDefault();
   else if (event.ctrlKey || event.metaKey) { if (key === 'z') handle(() => void step(event.shiftKey ? 'redo' : 'undo')); else if (key === 'y') handle(() => void step('redo')); else if (key === 's') handle(() => void saveCopy()); else if (key === 'd' && chosen) handle(() => part('duplicate').click()); else if (key === 'a') handle(() => { setTool('select'); void ask(core => core.run('selectAll', open!.page)).then(all => choose(all)); }); }
   else if (chosen && (key === 'delete' || key === 'backspace')) handle(removeChosen);
-  else if (chosen && key.startsWith('arrow')) { const by = event.shiftKey ? 10 : 1, [dx, dy] = { arrowleft: [-by, 0], arrowright: [by, 0], arrowup: [0, -by], arrowdown: [0, by] }[key] ?? [0, 0]; handle(() => void put(1, 1, dx!, dy!, 0)); }
+  else if (chosen && key.startsWith('arrow')) { const by = event.shiftKey ? 10 : 1, [dx, dy] = { arrowleft: [-by, 0], arrowright: [by, 0], arrowup: [0, -by], arrowdown: [0, by] }[key] ?? [0, 0]; handle(() => void transform(1, 1, dx!, dy!, 0)); }
   else if (key === 'pagedown') handle(() => { scroll.scrollTop += .85 * scroll.clientHeight; }); else if (key === 'pageup') handle(() => { scroll.scrollTop -= .85 * scroll.clientHeight; });
   else if (KEYS[key]) handle(() => setTool(KEYS[key]!));
 });

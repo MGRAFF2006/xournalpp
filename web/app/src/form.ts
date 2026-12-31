@@ -12,6 +12,7 @@ interface Tools {
   _tools_line_begin(smooth: number, amount: number, steady: number, zoom: number, width: number, x: number, y: number, pressure: number, time: number): void;
   _tools_line_move(x: number, y: number, pressure: number, time: number): number;
   _tools_shape(kind: number, x1: number, y1: number, x2: number, y2: number, width: number, equal: number, centered: number): void;
+  _tools_curve_begin(): void; _tools_curve_knot(x: number, y: number, tx: number, ty: number): void; _tools_curve_end(): void;
   _tools_line_end(): number; _tools_line_count(): number; _tools_line_points(): number;
 }
 let tools: Tools | undefined, loading: Promise<void> | undefined;
@@ -44,13 +45,13 @@ export function smoother(stroke: Stroke, lines: Lines, zoom: number): Former | u
   return { add: point => { last = point; return take(core._tools_line_move(point.x, point.y, factor(point), point.time)); }, end: () => take(core._tools_line_end()) };
 }
 
-/** What the shape tool draws from where the pen is put down to where it is lifted. `free` recognizes a drawing instead. */
-export const SHAPES = { free: 'What I draw', line: 'Line', arrow: 'Arrow', arrows: 'Double arrow', rectangle: 'Rectangle', ellipse: 'Ellipse', axes: 'Axes' };
+/** What the shape tool draws from where the pen is put down to where it is lifted. `free` recognizes a drawing instead, and for `curve` see curve.ts. */
+export const SHAPES = { free: 'What I draw', line: 'Line', arrow: 'Arrow', arrows: 'Double arrow', rectangle: 'Rectangle', ellipse: 'Ellipse', axes: 'Axes', curve: 'Curve' };
 export interface Shape { kind: keyof typeof SHAPES; equal: boolean; centered: boolean }
 
 export function shaper(stroke: Stroke, { kind, equal, centered }: Shape): Former | undefined {
   const core = tools, first = stroke.points[0];
-  if (!core || !first || kind === 'free') return undefined;
+  if (!core || !first || kind === 'free' || kind === 'curve') return undefined;
   const number = Object.keys(SHAPES).indexOf(kind) - 1;
   const add = (point: Point) => {
     core._tools_shape(number, first.x, first.y, point.x, point.y, stroke.width, equal ? 1 : 0, centered ? 1 : 0);
@@ -59,4 +60,13 @@ export function shaper(stroke: Stroke, { kind, equal, centered }: Shape): Former
     return 0;
   };
   return { add, end: () => stroke.points.length };
+}
+
+/** A place of a curve and the direction in which it goes on there. */
+export interface Knot { x: number; y: number; tx: number; ty: number }
+export function curvePoints(knots: Knot[]): { x: number; y: number }[] {
+  if (!tools) return knots;
+  tools._tools_curve_begin(); for (const { x, y, tx, ty } of knots) tools._tools_curve_knot(x, y, tx, ty); tools._tools_curve_end();
+  const start = tools._tools_line_points() / 8, values = tools.HEAPF64;
+  return Array.from({ length: tools._tools_line_count() }, (_, i) => ({ x: values[start + 3 * i]!, y: values[start + 3 * i + 1]! }));
 }

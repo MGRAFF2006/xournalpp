@@ -33,6 +33,7 @@ public:
 Line line;
 std::unique_ptr<StrokeStabilizer::Base> stabilizer;
 double zoom = 1;
+std::vector<Point> knots, tangents;
 static_assert(sizeof(Point) == 3 * sizeof(double));
 
 StrokeStabilizer::Input input(double x, double y, double pressure, double time) {
@@ -100,5 +101,22 @@ void tools_shape(int kind, double x1, double y1, double x2, double y2, double wi
         case TOOLS_AXES:
             line.points = ShapePoints::axes(from, w, h, equal, centered).first;
             break;
+    }
+}
+
+void tools_curve_begin() {
+    knots.clear();
+    tangents.clear();
+}
+
+void tools_curve_knot(double x, double y, double tangentX, double tangentY) {
+    knots.emplace_back(x, y);
+    tangents.emplace_back(tangentX, tangentY);
+}
+
+void tools_curve_end() {
+    line = {};
+    if (!knots.empty()) {
+        line.points = ShapePoints::curve(knots, tangents);
     }
 }

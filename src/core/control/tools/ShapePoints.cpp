@@ -4,6 +4,7 @@
 #include <cmath>      // for abs, cos, sin, atan2, hypot, M_PI
 #include <iterator>   // for next, back_inserter
 
+#include "model/SplineSegment.h"  // for SplineSegment
 #include "util/Assert.h"  // for xoj_assert
 
 auto ShapePoints::rectangle(const Point& start, double width, double height, bool equal, bool fromCenter) -> Shape {
@@ -190,4 +191,25 @@ auto ShapePoints::arrow(const Point& start, const Point& end, double thickness, 
     res.second = Range(minX->x, minY->y, maxX->x, maxY->y);
 
     return res;
+}
+
+auto ShapePoints::curve(const std::vector<Point>& knots, const std::vector<Point>& tangents) -> std::vector<Point> {
+    xoj_assert(!knots.empty() && knots.size() == tangents.size());
+
+    std::vector<Point> result;
+
+    auto itKnot1 = knots.begin();
+    auto itKnot2 = std::next(itKnot1);
+    auto itTgt1 = tangents.begin();
+    auto itTgt2 = std::next(itTgt1);
+    auto end = knots.end();
+    for (; itKnot2 != end; ++itKnot1, ++itKnot2, ++itTgt1, ++itTgt2) {
+        SplineSegment seg(*itKnot1, Point(itKnot1->x + itTgt1->x, itKnot1->y + itTgt1->y),
+                          Point(itKnot2->x - itTgt2->x, itKnot2->y - itTgt2->y), *itKnot2);
+        auto pts = seg.toPointSequence();
+        std::move(pts.begin(), pts.end(), std::back_inserter(result));
+    }
+    result.emplace_back(knots.back());
+
+    return result;
 }
