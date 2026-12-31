@@ -674,6 +674,7 @@ auto LoadHandler::loadDocument(fs::path const& filepath) -> std::unique_ptr<Docu
         // Xournal, nor erase data that we couldn't parse.
 
         this->doc->setFilepath("");
+        this->doc->setKnownContent(Util::resolveLinks(filepath), {});
     } else {
         this->doc->setFilepath(filepath);
         this->doc->setKnownContent(Util::resolveLinks(filepath), std::move(hash));

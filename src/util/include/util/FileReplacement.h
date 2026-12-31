@@ -18,7 +18,7 @@
 
 /**
  * New contents are written beside the old files, and take their places only once all of them are complete.
- * If anything fails before, the old files stay. All functions but discard() throw fs::filesystem_error.
+ * If anything fails before, the old files stay. If only the names could not be flushed at the end, all is in place. All functions but discard() throw fs::filesystem_error.
  */
 class FileReplacement {
 public:
@@ -36,6 +36,8 @@ public:
     void flush();
     /// Puts all files in their places, the one that was added last at the end. That one is never missing in between.
     void commit();
+    /// Old files that commit() kept, under their new names
+    const std::vector<fs::path>& getKept() const { return kept; }
     /// Removes what was written so far
     void discard() noexcept;
 
@@ -47,5 +49,6 @@ private:
         std::optional<fs::path> old;  ///< Where the old file is during commit()
     };
     std::vector<Entry> entries;
+    std::vector<fs::path> kept;
     bool flushed = false;
 };

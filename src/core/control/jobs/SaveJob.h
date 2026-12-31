@@ -12,7 +12,7 @@
 #pragma once
 
 #include <functional>
-#include <optional>
+#include <vector>
 #include <string>  // for string
 
 #include "BlockingJob.h"  // for BlockingJob
@@ -43,7 +43,7 @@ private:
 
 private:
     bool forNewerVersions = false;
-    std::optional<fs::path> keptVersion;
+    std::vector<fs::path> keptFiles;
     std::string lastError;
     /// Called after saving, with boolean parameter true on success, false on failure (error)
     std::function<void(bool)> callback;

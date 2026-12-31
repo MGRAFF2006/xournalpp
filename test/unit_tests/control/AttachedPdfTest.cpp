@@ -28,6 +28,7 @@
 #include "control/ExportHelper.h"
 #include "control/xojfile/LoadHandler.h"
 #include "control/xojfile/SaveHandler.h"
+#include "model/BackgroundImage.h"
 #include "model/Document.h"
 #include "model/DocumentHandler.h"
 #include "model/XojPage.h"
@@ -140,17 +141,64 @@ TEST_F(AttachedPdfTest, KeepsAVersionThatAnotherProgramPutThere) {
     EXPECT_FALSE(fs::exists(folder / "note (other version 2).xopp"));
 }
 
-TEST_F(AttachedPdfTest, RecoveryNeedsNoSecondCopyOnDisk) {
+TEST_F(AttachedPdfTest, RecoveryIsIndependentOfTheNote) {
     auto two = annotate(makePdf("two.pdf", 2));
     const auto note = folder / "note.xopp", recovery = folder / "recovery.xopp";
     ASSERT_EQ(save(*two, note), "");
     two->setFilepath(note);
     EXPECT_EQ(save(*two, recovery, true), "");
-    EXPECT_TRUE(fs::equivalent(folder / "note.xopp.bg.pdf", folder / "recovery.xopp.bg.pdf"));
-    // A new PDF of the note does not reach the recovery file
-    auto three = annotate(makePdf("three.pdf", 3));
-    EXPECT_EQ(save(*three, note), "");
+    // Some programs write into files instead of replacing them
+    const auto three = content(makePdf("three.pdf", 3));
+    std::ofstream(folder / "note.xopp.bg.pdf", std::ios::binary | std::ios::in | std::ios::trunc) << three;
     EXPECT_EQ(load(recovery), Pages(2, 2));
+    // Written only once
+    const auto pdf = folder / "recovery.xopp.bg.pdf";
+    const auto time = fs::last_write_time(pdf) - std::chrono::hours(1);
+    fs::last_write_time(pdf, time);
+    EXPECT_EQ(save(*two, recovery, true), "");
+    EXPECT_EQ(fs::last_write_time(pdf), time);
+}
+
+TEST_F(AttachedPdfTest, OverlappingSavesKeepBothVersions) {
+    ASSERT_EQ(save(*annotate(makePdf("two.pdf", 2)), folder / "note.xopp"), "");
+    const auto note = folder / "note.xopp";
+    LoadHandler l1, l2;
+    const auto first = l1.loadDocument(note), second = l2.loadDocument(note);
+    first->addPage(std::make_shared<XojPage>(100, 100));
+    second->addPage(std::make_shared<XojPage>(100, 100));
+    second->addPage(std::make_shared<XojPage>(100, 100));
+    SaveHandler s1, s2;
+    s1.prepareSave(first.get(), note);
+    s2.prepareSave(second.get(), note);
+    s1.write(note);
+    s2.write(note);
+    s1.commit();
+    s2.commit();
+    EXPECT_EQ(s1.getErrorMessage() + s2.getErrorMessage(), "");
+    EXPECT_EQ(load(note), Pages(4, 2));
+    ASSERT_EQ(s2.getKeptFiles().size(), 1);
+    EXPECT_EQ(load(s2.getKeptFiles()[0]), Pages(3, 2));
+
+    // Changed again before the window notices
+    fs::copy_file(s2.getKeptFiles()[0], note, fs::copy_options::overwrite_existing);
+    s2.updateDocumentInfo(second.get());
+    SaveHandler s3;
+    s3.prepareSave(second.get(), note);
+    s3.saveTo(note);
+    EXPECT_EQ(s3.getKeptFiles().size(), 1);
+}
+
+TEST_F(AttachedPdfTest, APdfThatDisappearsWhileSavingIsNoticed) {
+    auto two = annotate(makePdf("two.pdf", 2));
+    const auto note = folder / "note.xopp";
+    ASSERT_EQ(save(*two, note), "");
+    SaveHandler saver;
+    saver.prepareSave(two.get(), note);
+    fs::remove(folder / "note.xopp.bg.pdf");
+    saver.saveTo(note);
+    EXPECT_NE(saver.getErrorMessage(), "");
+    EXPECT_EQ(save(*two, note), "");
+    EXPECT_EQ(load(note), Pages(2, 2));
 }
 
 TEST_F(AttachedPdfTest, StaysWithThePdfThatWasOpened) {
@@ -388,6 +436,18 @@ TEST_F(AttachedPdfTest, ExportsAreCompleteOrNotThere) {
     EXPECT_EQ(content(pdf), pdfBefore);
     EXPECT_EQ(content(png), pngBefore);
     EXPECT_EQ(files(), count);
+    // Of several pictures, the second would replace the background of a page
+    fs::rename(makePdf("other.pdf", 1), folder / "page-2.png");
+    BackgroundImage image;
+    image.loadFile(png, nullptr);
+    image.setFilepath(folder / "page-2.png");
+    two->getPage(0)->setBackgroundImage(image);
+    const auto picture = content(folder / "page-2.png");
+    EXPECT_THROW(ExportHelper::exportImg(two.get(), folder / "page.png", nullptr, nullptr, 72, -1, -1,
+                                         EXPORT_BACKGROUND_ALL),
+                 std::exception);
+    EXPECT_EQ(content(folder / "page-2.png"), picture);
+    EXPECT_FALSE(fs::exists(folder / "page-1.png"));
     // Pictures do not overwrite the PDF of the note either
     EXPECT_THROW(ExportHelper::exportImg(two.get(), folder / "two.pdf", "1", nullptr, 72, -1, -1,
                                          EXPORT_BACKGROUND_ALL),
@@ -436,6 +496,15 @@ TEST_F(AttachedPdfTest, LinkedFoldersLeadToTheRightPdf) {
     EXPECT_EQ(save(*doc, folder / "alias" / "note.xopp"), "");
     EXPECT_EQ(load(folder / "alias" / "note.xopp"), Pages(2, 2));
     EXPECT_EQ(load(folder / "actual" / "notes" / "note.xopp"), Pages(2, 2));
+    // Opened through the link and saved again
+    fs::rename(makePdf("wrong.pdf", 3), folder.parent_path() / "two.pdf");
+    for (int i = 0; i < 2; ++i) {
+        LoadHandler loader;
+        const auto opened = loader.loadDocument(folder / "alias" / "note.xopp");
+        EXPECT_EQ(save(*opened, folder / "alias" / "note.xopp"), "");
+        EXPECT_EQ(load(folder / "alias" / "note.xopp"), Pages(2, 2));
+    }
+    fs::remove(folder.parent_path() / "two.pdf");
 }
 
 TEST_F(AttachedPdfTest, AFolderThatIsClosedIsAnError) {

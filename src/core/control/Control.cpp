@@ -2316,7 +2316,8 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
     bool safeToClose = forceClose || !undoRedo->isChanged();
     if (!safeToClose) {
         fs::path path = doc->getFilepath();
-        const bool fileRemoved = !path.empty() && !fs::exists(path);
+        std::error_code unknown;
+        const bool fileRemoved = !path.empty() && !fs::exists(path, unknown);
         const auto message = fileRemoved ? _("Document file was removed.") : _("This document is not saved yet.");
         const bool saveAs = fileRemoved || path.empty();
         const auto saveLabel = saveAs ? _("Save As...") : _("Save");

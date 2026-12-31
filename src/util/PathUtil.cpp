@@ -484,7 +484,7 @@ auto Util::normalizeAssetPath(const fs::path& asset, const fs::path& base, PathS
         if (mode == PathStorageMode::AS_RELATIVE_PATH) {
             // The way back from a linked folder starts at the real one
             const auto real = [](const fs::path& folder) { return fs::weakly_canonical(fs::absolute(folder)); };
-            const fs::path file = fs::absolute(asset).lexically_normal();
+            const fs::path file = fs::absolute(asset);  // ".." behind a link is not the folder the link is in
             return (real(file.parent_path()) / file.filename())
                     .lexically_proximate(real(base.empty() ? fs::current_path() : base))
                     .generic_u8string();

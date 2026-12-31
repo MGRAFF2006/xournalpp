@@ -1,5 +1,8 @@
 #include "util/FileReplacement.h"
 
+#include "util/PathUtil.h"
+#include "util/Util.h"
+
 #include <cerrno>        // for errno
 #include <fstream>       // for ofstream
 #include <ranges>        // for views::reverse
@@ -12,7 +15,7 @@
 #endif
 
 /// A name that is not taken
-static fs::path beside(const fs::path& file, const char* suffix) {
+static fs::path beside(const fs::path& file, const std::string& suffix) {
     fs::path res = file;
     res += suffix;
     for (int i = 2; fs::exists(fs::symlink_status(res)); ++i) {
@@ -22,12 +25,18 @@ static fs::path beside(const fs::path& file, const char* suffix) {
     return res;
 }
 
+/// Another window can write the same file at this moment
+static std::string newSuffix() { return "." + std::to_string(Util::getPid()) + ".new~"; }
+
 /// Without this, a power failure right after renaming could leave an empty file
 static void writeToDisk(const fs::path& file) {
 #ifndef _WIN32
     const int fd = open(file.c_str(), O_RDONLY);
-    const bool failed = fd < 0 || (fsync(fd) != 0 && errno != EINVAL && errno != ENOTSUP && errno != ENOSYS);  // the file system cannot do it
-    const std::error_code reason(errno, std::generic_category());
+    const int error = fd < 0 || fsync(fd) != 0 ? errno : 0;
+    const std::error_code reason(error, std::generic_category());
+    // Some file systems cannot do it, and some folders may be written but not read
+    const bool failed = error != 0 && error != EINVAL && error != ENOTSUP && error != ENOSYS && error != EPERM &&
+                        error != EACCES;
     if (fd >= 0) {
         close(fd);
     }
@@ -48,7 +57,7 @@ fs::path FileReplacement::add(const fs::path& file, bool keepOld) {
             throw fs::filesystem_error("The file is protected", file, std::make_error_code(std::errc::permission_denied));
         }
     }
-    entries.push_back({file, beside(file, ".new~"), keepOld, std::nullopt});
+    entries.push_back({file, beside(file, newSuffix()), keepOld, std::nullopt});
     flushed = false;
     return *entries.back().written;
 }
@@ -110,18 +119,20 @@ void FileReplacement::commit() {
         discard();
         throw;
     }
-    try {
-        writeToDisk(entries.back().file.parent_path());  // the new names
-    } catch (const fs::filesystem_error&) {
-        // All files are complete and in place. Not every system can do this for folders
-    }
+    const fs::path folder = entries.back().file.parent_path();
     std::error_code ignored;
     for (const auto& e: entries) {
-        if (e.old && !e.old->empty() && !e.keepOld) {
+        if (!e.old || e.old->empty()) {
+            continue;
+        }
+        if (e.keepOld && Util::contentHash(*e.old) != Util::contentHash(e.file)) {
+            kept.push_back(*e.old);
+        } else {
             fs::remove(*e.old, ignored);
         }
     }
     entries.clear();
+    writeToDisk(folder.empty() ? fs::path(".") : folder);  // the new names
 }
 
 void FileReplacement::discard() noexcept {

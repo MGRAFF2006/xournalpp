@@ -47,8 +47,8 @@ public:
     bool isForNewerVersions() const { return needsCurrentFileVersion; }
     /// The files that belong to the saved one and lie beside it: pictures and the PDF behind the pages
     const std::vector<fs::path>& getAttachments() const { return attachments; }
-    /// If another program or window had changed the note meanwhile: where that version is now
-    const std::optional<fs::path>& getKeptVersion() const { return keptVersion; }
+    /// Where the files are now that others had put in place of ours
+    const std::vector<fs::path>& getKeptFiles() const { return keptFiles; }
     /// Prepare an XML tree corresponding to the document - Needs read-only access to the Document
     void prepareSave(const Document* doc, const fs::path& target);
     /**
@@ -109,8 +109,11 @@ protected:
     std::vector<fs::path> attachments;
     Purpose purpose;
     fs::path target;           ///< The real file
-    bool changedByOthers = false;
-    std::optional<fs::path> keptVersion;
+    std::string expected;      ///< Hash of the note's file as we know it, or empty
+    std::string saved;         ///< and of the new one
+    fs::path presentPdf;       ///< Was right already and has to be so at the end
+    std::shared_ptr<const std::string> pdf;
+    std::vector<fs::path> keptFiles;
     fs::path recoveredFrom;    ///< The attached PDF of the note, when saving for recovery
     FileReplacement files;
 };

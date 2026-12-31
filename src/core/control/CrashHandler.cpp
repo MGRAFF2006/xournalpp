@@ -7,6 +7,7 @@
 
 #include "control/xojfile/SaveHandler.h"  // for SaveHandler
 #include "util/PathUtil.h"
+#include "util/Util.h"  // for getPid
 #include "util/Stacktrace.h"
 #include "util/VersionInfo.h"
 
@@ -30,7 +31,7 @@ void emergencySave() {
 
     std::cerr << "Trying to emergency save the current open document..." << std::endl;
 
-    auto const& filepath = Util::getConfigFile("emergencysave.xopp");
+    auto const& filepath = Util::getConfigFile("emergencysave-" + std::to_string(Util::getPid()) + ".xopp");
 
     SaveHandler handler(SaveHandler::EMERGENCY);
     handler.prepareSave(document, filepath);

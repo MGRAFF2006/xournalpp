@@ -1,5 +1,6 @@
 #include "SaveHandler.h"
 
+#include <cstring>  // for memcmp
 #include <array>      // for array
 #include <fstream>    // for ifstream, ofstream
 #include <cinttypes>   // for PRIx32
@@ -36,6 +37,7 @@
 #include "model/Text.h"                        // for Text
 #include "model/XojPage.h"                     // for XojPage
 #include "pdf/base/XojPdfDocument.h"           // for XojPdfDocument
+#include "util/raii/GObjectSPtr.h"
 #include "util/OutputStream.h"                 // for GzOutputStream, Output...
 #include "util/PathUtil.h"                     // for clearExtensions, normalizeAssetPath
 #include "util/PlaceholderString.h"            // for PlaceholderString
@@ -58,8 +60,11 @@ SaveHandler::~SaveHandler() = default;
 void SaveHandler::prepareSave(const Document* doc, const fs::path& path) {
     // What lies beside the note belongs beside the real file
     this->target = Util::resolveLinks(path);
-    this->changedByOthers = purpose == NOTE && doc->isChangedByOthers(target);
-    this->keptVersion.reset();
+    this->expected = purpose == NOTE ? doc->getKnownHash(target) : std::string();
+    this->saved.clear();
+    this->presentPdf.clear();
+    this->pdf = doc->getPdfDocument().getContent();
+    this->keptFiles.clear();
     this->recoveredFrom = purpose != NOTE && !doc->getFilepath().empty() ?
                                   Util::resolveLinks(doc->getFilepath()) += ".bg.pdf" :
                                   fs::path();
@@ -376,15 +381,16 @@ bool SaveHandler::stagePdf(const Document& doc, const fs::path& filepath) {
             return true;
         }
         if (fs::is_regular_file(present) && hasContent(filepath, *content)) {
+            this->presentPdf = filepath;
             return true;
         }
         // Another PDF beside a note is never lost, no matter how it came there
         const auto written = files.add(filepath, /*keepOld=*/purpose == NOTE);
         if (!recoveredFrom.empty() && hasContent(recoveredFrom, *content)) {
-            // The PDF of the note is the same. It is never written into, so one file can have both names
+            // Some file systems copy without using space
             std::error_code failed;
-            fs::create_hard_link(recoveredFrom, written, failed);
-            if (!failed) {
+            fs::copy_file(recoveredFrom, written, failed);
+            if (!failed && hasContent(written, *content)) {
                 return true;
             }
         }
@@ -532,7 +538,8 @@ void SaveHandler::write(const fs::path& path, ProgressListener* listener) {
         const fs::path filepath = Util::resolveLinks(path);
         writeImages(filepath);
         // The note comes last, so that it is there at any time
-        GzOutputStream out(files.add(filepath));
+        const fs::path note = files.add(filepath);
+        GzOutputStream out(note);
         if (out.getLastError().empty()) {
             saveTo(&out, listener);
             out.close();
@@ -540,6 +547,7 @@ void SaveHandler::write(const fs::path& path, ProgressListener* listener) {
         if (!out.getLastError().empty()) {
             addError(out.getLastError());
         } else {
+            this->saved = Util::contentHash(note);
             files.flush();
         }
     } catch (const fs::filesystem_error& e) {
@@ -555,39 +563,57 @@ static fs::path keepVersion(const fs::path& note) {
     for (int i = 1; kept.empty() || fs::exists(fs::symlink_status(kept)); ++i) {
         kept = folder / (stem + " (other version" + (i > 1 ? " " + std::to_string(i) : "") + ")" + note.extension().string());
     }
+    FileReplacement files;
     const auto prefix = note.filename().string() + ".bg";
     for (const auto& file: fs::directory_iterator(folder)) {
         const auto name = file.path().filename().string();
         if (name.starts_with(prefix) && !name.ends_with("~") && file.is_regular_file()) {
-            const auto other = fs::path(kept) += name.substr(note.filename().string().size());
-            std::error_code failed;
-            fs::create_hard_link(file.path(), other, failed);
-            if (failed) {
-                fs::copy_file(file.path(), other);
-            }
+            fs::copy_file(file.path(), files.add(fs::path(kept) += name.substr(note.filename().string().size())));
         }
     }
-    fs::copy_file(note, kept);
+    fs::copy_file(note, files.add(kept));
+    files.commit();
     return kept;
 }
 
 void SaveHandler::commit() {
     try {
         if (this->errorMessage.empty()) {
-            if (this->changedByOthers) {
-                this->keptVersion = keepVersion(this->target);
+            if (!presentPdf.empty() && !hasContent(presentPdf, *pdf)) {
+                throw fs::filesystem_error("The PDF was changed while saving. Please save again.", presentPdf,
+                                           std::make_error_code(std::errc::io_error));
+            }
+            std::error_code failed;
+            if (!expected.empty() && fs::exists(target, failed) && Util::contentHash(target) != expected) {
+                keptFiles.push_back(keepVersion(target));
             }
             files.commit();
         }
     } catch (const fs::filesystem_error& e) {
         addError(e.what());
     }
+    keptFiles.insert(keptFiles.end(), files.getKept().begin(), files.getKept().end());
     files.discard();
 }
 
 void SaveHandler::saveTo(OutputStream* out, ProgressListener* listener) {
     out->write("<?xml version=\"1.0\" standalone=\"no\"?>\n");
     root->writeOut(out, listener);
+}
+
+static bool showsSame(const fs::path& file, const GdkPixbuf* image) {
+    std::error_code ignored;
+    if (!fs::is_regular_file(fs::symlink_status(file, ignored))) {
+        return false;
+    }
+    const xoj::util::GObjectSPtr<GdkPixbuf> present(gdk_pixbuf_new_from_file(Util::toGFilename(file).c_str(), nullptr),
+                                                    xoj::util::adopt);
+    return present && gdk_pixbuf_get_byte_length(present.get()) == gdk_pixbuf_get_byte_length(image) &&
+           gdk_pixbuf_get_width(present.get()) == gdk_pixbuf_get_width(image) &&
+           gdk_pixbuf_get_n_channels(present.get()) == gdk_pixbuf_get_n_channels(image) &&
+           gdk_pixbuf_get_rowstride(present.get()) == gdk_pixbuf_get_rowstride(image) &&
+           std::memcmp(gdk_pixbuf_read_pixels(present.get()), gdk_pixbuf_read_pixels(image),
+                       gdk_pixbuf_get_byte_length(image)) == 0;
 }
 
 void SaveHandler::writeImages(const fs::path& filepath) {
@@ -597,9 +623,12 @@ void SaveHandler::writeImages(const fs::path& filepath) {
         }
         const auto image = (fs::path(filepath) += ".") += info.newPath.value();
         attachments.push_back(image);
+        if (showsSame(image, info.image.getPixbuf())) {
+            continue;
+        }
         GError* error = nullptr;
         // Are we certain that does not modify the GdkPixbuf?
-        if (!gdk_pixbuf_save(const_cast<GdkPixbuf*>(info.image.getPixbuf()), Util::toGFilename(files.add(image)).c_str(),
+        if (!gdk_pixbuf_save(const_cast<GdkPixbuf*>(info.image.getPixbuf()), Util::toGFilename(files.add(image, /*keepOld=*/purpose == NOTE)).c_str(),
                              "png", &error, nullptr)) {
             addError(FS(_F("Could not write background \"{1}\", {2}") % image.u8string() %
                         (error ? error->message : "")));
@@ -609,8 +638,9 @@ void SaveHandler::writeImages(const fs::path& filepath) {
 }
 
 void SaveHandler::updateDocumentInfo(Document* doc) {
-    if (purpose == NOTE && errorMessage.empty()) {
-        doc->setKnownContent(target, Util::contentHash(target));
+    // Even after an error at the very end, the note can be in place
+    if (purpose == NOTE && !saved.empty() && (errorMessage.empty() || Util::contentHash(target) == saved)) {
+        doc->setKnownContent(target, saved);
     }
     for (auto& info: backgroundImages) {
         if (info.newPath) {

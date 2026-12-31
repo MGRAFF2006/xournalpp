@@ -112,12 +112,21 @@ void deleteFile(const fs::path& file, GtkWindow* win) {
         msg << FS(_F("Please delete the file manually"));
         XojMsgBox::showErrorToUser(win, msg.str());
     }
+    fs::remove(fs::path(file) += ".bg.pdf", error);
 }
 
 void checkForEmergencySave(Control* control) {
-    auto file = Util::getConfigFile("emergencysave.xopp");
-
-    if (!fs::exists(file)) {
+    // Several windows can have been open. The others are for the next times
+    fs::path file;
+    std::error_code failed;
+    for (fs::directory_iterator it(Util::getConfigFile("").parent_path(), failed), end; !failed && it != end;
+         it.increment(failed)) {
+        const auto name = it->path().filename().string();
+        if (name.starts_with("emergencysave") && it->path().extension() == ".xopp") {
+            file = it->path();
+        }
+    }
+    if (file.empty()) {
         return;
     }
 
@@ -130,7 +139,10 @@ void checkForEmergencySave(Control* control) {
                 if (response == DELETE_FILE) {
                     deleteFile(file, ctrl->getGtkWindow());
                 } else if (response == RESTORE_FILE) {
-                    ctrl->openFileWithoutSavingTheCurrentDocument(file, false, -1, [ctrl, file](bool) {
+                    ctrl->openFileWithoutSavingTheCurrentDocument(file, false, -1, [ctrl, file](bool restored) {
+                        if (!restored) {
+                            return;  // The file is all there is
+                        }
                         ctrl->getDocument()->setFilepath("");
 
                         // Todo Make sure the document is changed + ask for saving

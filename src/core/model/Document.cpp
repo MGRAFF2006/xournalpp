@@ -110,21 +110,20 @@ auto Document::getFilepath() const -> fs::path { return filepath; }
 
 auto Document::getPdfFilepath() const -> fs::path { return pdfFilepath; }
 
-auto Document::isChangedByOthers(const fs::path& file) const -> bool {
-    if (known.second.empty() || known.first != file) {
-        return false;
-    }
-    std::error_code ignored;
-    return fs::exists(file, ignored) && Util::contentHash(file) != known.second;
-}
-
 auto Document::isInUse(const fs::path& file) const -> bool {
     // Also finds other names of the same file
     auto same = [&file](const fs::path& used) {
         std::error_code ignored;
         return !used.empty() && fs::equivalent(file, used, ignored);
     };
-    return same(filepath) || same(pdfFilepath) || (attachPdf && same(Util::resolveLinks(filepath) += ".bg.pdf"));
+    const auto note = Util::resolveLinks(filepath);
+    const auto isPicture = [&](const PageRef& page) {
+        const auto& image = page->getBackgroundImage();
+        return !image.isEmpty() && (same(image.getFilepath()) || same((fs::path(note) += ".") += image.getFilepath()));
+    };
+    // known.first is also there for old files that are not to be saved over
+    return same(filepath) || same(known.first) || same(pdfFilepath) ||
+           (attachPdf && same(fs::path(note) += ".bg.pdf")) || std::any_of(pages.begin(), pages.end(), isPicture);
 }
 
 auto Document::createSaveFoldername(const fs::path& lastSavePath) const -> fs::path {

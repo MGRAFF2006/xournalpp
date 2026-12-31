@@ -105,6 +105,13 @@ TEST_F(FileReplacementTest, KeepsTheOldFileIfAsked) {
     files.commit();
     EXPECT_EQ(get(a), "new");
     EXPECT_EQ(get(folder / "a.old~"), "old");
+    ASSERT_EQ(files.getKept().size(), 1);
+    EXPECT_EQ(files.getKept()[0], folder / "a.old~");
+    // The same content is not worth keeping
+    put(files.add(a, /*keepOld=*/true), "new");
+    put(files.add(b), "note");
+    files.commit();
+    EXPECT_FALSE(fs::exists(folder / "a.old~2"));
 }
 
 TEST_F(FileReplacementTest, KeepsWhatIsSetAside) {

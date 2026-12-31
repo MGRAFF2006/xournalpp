@@ -48,8 +48,8 @@ public:
     bool isInUse(const fs::path& file) const;
     /// What the file of the note contained when it was opened or saved here last
     void setKnownContent(fs::path file, std::string hash) { known = {std::move(file), std::move(hash)}; }
-    /// Whether another program or window has changed this file since. False for files we never knew.
-    bool isChangedByOthers(const fs::path& file) const;
+    /// The hash from setKnownContent(), or nothing for other files
+    std::string getKnownHash(const fs::path& file) const { return known.first == file ? known.second : std::string(); }
     bool readPdf(const fs::path& filename, bool initPages, bool attachToDocument,
                  std::unique_ptr<std::string> data = {});
     void resetPdf();

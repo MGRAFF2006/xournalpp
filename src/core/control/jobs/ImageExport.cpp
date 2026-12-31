@@ -170,10 +170,6 @@ void ImageExport::exportImagePage(size_t pageId, size_t id, double zoomRatio, Ex
     FileReplacement output;
     const auto target = getFilenameWithNumber(id);
     try {
-        if (doc->isInUse(target)) {
-            this->lastError = _("Do not overwrite the note or its background PDF!");
-            return;
-        }
         this->written = output.add(target);
     } catch (const fs::filesystem_error& e) {
         this->lastError = e.what();
@@ -257,6 +253,13 @@ void ImageExport::exportGraphics(ProgressListener* stateListener) {
     double zoomRatio = 1.0;
     if ((this->format == EXPORT_GRAPHICS_PNG) && (this->qualityParameter.getQualityCriterion() == EXPORT_QUALITY_DPI)) {
         zoomRatio = ((double)this->qualityParameter.getValue()) / Util::DPI_NORMALIZATION_FACTOR;
+    }
+
+    for (size_t i = 0; i < count; i++) {
+        if (selectedPages[i] && doc->isInUse(getFilenameWithNumber(onePage ? SINGLE_PAGE : i + 1))) {
+            this->lastError = _("Do not overwrite the note, its pictures or its background PDF!");
+            return;
+        }
     }
 
     DocumentView view;

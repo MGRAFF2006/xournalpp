@@ -41,11 +41,15 @@ void SaveJob::afterRun() {
         callback(false);
     } else {
         this->control->resetSavedStatus();
-        if (this->keptVersion) {
-            XojMsgBox::showMessageToUser(
-                    control->getGtkWindow(), _("Another program or window has changed this note."),
-                    FS(_F("Your notes are saved. The other version is kept as:\n{1}") % this->keptVersion->u8string()),
-                    GTK_MESSAGE_WARNING);
+        if (!this->keptFiles.empty()) {
+            std::string names;
+            for (const auto& file: this->keptFiles) {
+                names += "\n" + file.string();
+            }
+            XojMsgBox::showMessageToUser(control->getGtkWindow(),
+                                         _("Another program or window has changed files of this note."),
+                                         _("Your notes are saved. The other files are kept as:") + names,
+                                         GTK_MESSAGE_WARNING);
         }
         hintAtOldVersions();
         callback(true);
@@ -148,7 +152,7 @@ auto SaveJob::save() -> bool {
     doc->lock();
     h.updateDocumentInfo(doc);
     doc->setFilepath(target);
-    this->keptVersion = h.getKeptVersion();
+    this->keptFiles = h.getKeptFiles();
     doc->unlock();
 
     if (!h.getErrorMessage().empty()) {
